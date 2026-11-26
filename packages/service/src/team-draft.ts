@@ -8,6 +8,7 @@ import type { HarnessTools, RoleId, Runtime } from '#core';
 import { ROLE_IDS } from '#core';
 import { platformNote } from '#orchestrator';
 import { parseFrontmatter, roleFilePath, roleTemplate, saveProjectFile, SKILL_ID } from '#project';
+import { jsonIn } from './design.ts';
 
 export interface DraftSkill {
   id: string;
@@ -66,7 +67,7 @@ function prompt(existing: string): string {
    - should / shouldNot: 4 to 8 example user requests each, for which the skill should and should not be read.
 3. sources: the files you based the draft on, one short line each.
 ${existing ? `\nAlready in .agent-desk (keep what is good, do not repeat it):\n${existing}\n` : ''}
-When you are done, reply with JSON only, no other text:
+When you are done, submit the draft with the \`submit_report\` tool, passing this object (if the tool is not available, reply with the JSON only):
 {"rules": {"lead": [], "builder": [], "verifier": [], "researcher": []}, "skills": [{"id": "", "role": "builder", "description": "", "body": "", "should": [], "shouldNot": []}], "sources": []}`;
 }
 
@@ -95,21 +96,24 @@ const strings = (value: unknown, max: number): string[] => (Array.isArray(value)
 
 /** Reads the model's JSON reply into a draft; anything malformed is dropped rather than guessed. */
 export function parseTeamDraft(reply: string, project: string): TeamDraft | null {
-  const start = reply.indexOf('{');
-  const end = reply.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let raw: unknown;
-  try { raw = JSON.parse(reply.slice(start, end + 1)); } catch { return null; }
+  return teamDraftFrom(jsonIn(reply), project);
+}
+
+/** Reads a submitted draft object; anything malformed is dropped rather than guessed. */
+export function teamDraftFrom(raw: unknown, project: string): TeamDraft | null {
   if (!raw || typeof raw !== 'object') return null;
   const record = raw as Record<string, unknown>;
   const rules: Partial<Record<RoleId, string[]>> = {};
-  const rawRules = record.rules && typeof record.rules === 'object' ? record.rules as Record<string, unknown> : {};
+  const decoded = (value: unknown): unknown => { if (typeof value !== 'string') return value; try { return JSON.parse(value) as unknown; } catch { return value; } };
+  const rulesValue = decoded(record.rules);
+  const rawRules = rulesValue && typeof rulesValue === 'object' ? rulesValue as Record<string, unknown> : {};
+  const skillsValue = decoded(record.skills);
   for (const role of ROLE_IDS) {
     const list = strings(rawRules[role], MAX_RULES).map(rule => rule.replace(/^[-*]\s+/, '').replace(/\n+/g, ' '));
     if (list.length) rules[role] = list;
   }
   const skills: DraftSkill[] = [];
-  for (const item of Array.isArray(record.skills) ? record.skills.slice(0, MAX_SKILLS) : []) {
+  for (const item of Array.isArray(skillsValue) ? skillsValue.slice(0, MAX_SKILLS) : []) {
     if (!item || typeof item !== 'object') continue;
     const skill = item as Record<string, unknown>;
     const id = typeof skill.id === 'string' ? skill.id.trim().toLowerCase() : '';
@@ -124,14 +128,19 @@ export function parseTeamDraft(reply: string, project: string): TeamDraft | null
   return { rules, skills, sources: strings(record.sources, 20) };
 }
 
-const noTools: HarnessTools = {
-  submitReport: async () => ({ ok: false, message: 'Do not submit a report here. Reply with the JSON draft as your final message.' }),
-  requestUserInput: async () => 'Decide yourself from what you read; the user will review the draft.',
-};
-
 export async function runTeamDraft(options: { project: string; runtime: Runtime; language?: 'en' | 'ko'; model?: string; signal?: AbortSignal }): Promise<TeamDraftResult> {
+  let submitted: TeamDraft | null = null;
+  const tools: HarnessTools = {
+    submitReport: async value => {
+      const draft = teamDraftFrom(value, options.project);
+      if (!draft) return { ok: false, message: 'The draft could not be read. Send one object: {"rules": {"lead": [strings], "builder": [...], "verifier": [...], "researcher": [...]}, "skills": [{"id", "role", "description", "body", "should", "shouldNot"}], "sources": [strings]} with at least one rule or skill.' };
+      submitted = draft;
+      return { ok: true, message: 'Draft received. You are done.' };
+    },
+    requestUserInput: async () => 'Decide yourself from what you read; the user will review the draft.',
+  };
   const session = await options.runtime.startSession({
-    role: 'lead', cwd: options.project, access: 'read-only', instructions: instructions(options.language ?? 'en'), skills: [], tools: noTools, effort: 'medium',
+    role: 'lead', cwd: options.project, access: 'read-only', instructions: instructions(options.language ?? 'en'), skills: [], tools, effort: 'medium',
     ...(options.model ? { model: options.model } : {}),
   });
   let reply = '';
@@ -145,9 +154,9 @@ export async function runTeamDraft(options: { project: string; runtime: Runtime;
     await session.close().catch(() => {});
     await (options.runtime as Runtime & { close?: () => Promise<void> }).close?.().catch(() => {});
   }
-  const draft = parseTeamDraft(reply, options.project);
+  const draft = submitted ?? parseTeamDraft(reply, options.project);
   if (draft) return { ok: true, draft };
-  return { ok: false, error: failure || 'The reply could not be read as a draft.', ...(reply ? { raw: reply.slice(0, 4000) } : {}) };
+  return { ok: false, error: failure || `The reply could not be read as a draft.${reply ? ` It began: "${reply.replace(/\s+/g, ' ').slice(0, 200)}"` : ' The model sent no reply.'}`, ...(reply ? { raw: reply.slice(0, 4000) } : {}) };
 }
 
 /** The role file with the chosen rules added under "## Project rules" and the chosen skills listed. */

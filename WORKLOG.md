@@ -103,3 +103,12 @@ User feedback: investigation answers were hard to take in.
   - to-do: project tests.
   - design: service tests.
   - Server: a run from an item ends done, the note is written, edit and errors.
+
+## Round 60 — Design and team draft submit through submit_report
+
+- The first real design run failed with "The reply could not be read as a plan": the model's final text was not a single parseable JSON object, and the error said nothing more.
+- The plan and the team draft now come through `submit_report`, like every other step. A malformed object is answered with the expected shape, so the model fixes it and sends it again.
+- Nested lists sent as JSON strings are read back.
+- The text reply is still the fallback; a fenced ```json block is read first.
+- When nothing can be read, the error shows how the reply began, or that no reply came.
+- Tests: 276 passing.

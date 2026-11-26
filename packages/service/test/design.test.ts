@@ -35,3 +35,22 @@ test('runDesign uses one read-only lead session, passes the user brief and write
   assert.match(runtime.turns[0]!.options.instructions, /Korean/);
   assert.deepEqual(fs.readdirSync(project), []);
 });
+
+test('runDesign takes the plan through submit_report, answering a malformed one with what to fix', async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'design-'));
+  const runtime = new FakeRuntime({ scripts: { lead: [{ turns: [[{ report: { goal: 'x', phases: [] } }, { report: { ...reply, phases: JSON.stringify(reply.phases) } }, { message: 'Done.', final: true }]] }] } });
+  const result = await runDesign({ project, runtime });
+  assert.ok(result.ok, result.error);
+  assert.equal(result.draft?.items.length, 3);
+  assert.equal(runtime.turns[0]!.toolResults[0]!.ok, false);
+  assert.match(runtime.turns[0]!.toolResults[0]!.message, /could not be read/);
+  assert.equal(runtime.turns[0]!.toolResults[1]!.ok, true);
+});
+
+test('a fenced JSON reply is read; an unreadable one says how it began', async () => {
+  assert.equal(parseDesign('Here:\n```json\n' + JSON.stringify(reply) + '\n```\nThat is the plan {not json}')?.items.length, 3);
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'design-'));
+  const failed = await runDesign({ project, runtime: new FakeRuntime({ scripts: { lead: [{ turns: [[{ message: 'I could not finish.', final: true }]] }] } }) });
+  assert.equal(failed.ok, false);
+  assert.match(failed.error ?? '', /It began: "I could not finish\."/);
+});

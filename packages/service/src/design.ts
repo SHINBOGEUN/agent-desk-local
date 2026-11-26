@@ -28,27 +28,47 @@ function instructions(language: 'en' | 'ko'): string {
 function prompt(brief: string): string {
   return `${brief ? `What the user wants (their own words; this decides the direction):\n${brief}\n\n` : ''}Design the development plan.
 
-Reply with JSON only, no other text:
+Submit the plan with the \`submit_report\` tool, passing this object (if the tool is not available, reply with the JSON only):
 {"goal": "the product goal in one or two sentences",
  "phases": [{"name": "phase name", "items": [{"title": "a few words", "detail": "what done means: the acceptance condition", "request": "the request to send to have it built, concrete, naming the screens, files or notes it concerns", "done": false, "evidence": "only when done: file:line or document line"}]}]}
 At most 6 phases and ${MAX_ITEMS} items in all.`;
 }
 
-/** Reads the model's JSON reply into a plan draft; malformed items are dropped. */
+/** The JSON object in a text reply (a fenced block or the outermost braces), or null. */
+export function jsonIn(reply: string): unknown {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(reply);
+  for (const candidate of [fenced?.[1], reply]) {
+    if (!candidate) continue;
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start < 0 || end <= start) continue;
+    try { return JSON.parse(candidate.slice(start, end + 1)); } catch { /* try the next */ }
+  }
+  return null;
+}
+
+/** Some clients send nested lists as JSON strings; read them back. */
+const listOf = (value: unknown): unknown[] => {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') { try { const parsed = JSON.parse(value) as unknown; return Array.isArray(parsed) ? parsed : []; } catch { return []; } }
+  return [];
+};
+
+/** Reads the model's text reply into a plan draft; malformed items are dropped. */
 export function parseDesign(reply: string): DesignDraft | null {
-  const start = reply.indexOf('{');
-  const end = reply.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
-  let raw: unknown;
-  try { raw = JSON.parse(reply.slice(start, end + 1)); } catch { return null; }
+  return designFrom(jsonIn(reply));
+}
+
+/** Reads a submitted plan object; malformed items are dropped. */
+export function designFrom(raw: unknown): DesignDraft | null {
   if (!raw || typeof raw !== 'object') return null;
   const record = raw as Record<string, unknown>;
   const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
   const items: NewTodo[] = [];
-  for (const phase of Array.isArray(record.phases) ? record.phases : []) {
+  for (const phase of listOf(record.phases)) {
     if (!phase || typeof phase !== 'object') continue;
     const name = text((phase as Record<string, unknown>).name);
-    for (const entry of Array.isArray((phase as Record<string, unknown>).items) ? (phase as Record<string, unknown>).items as unknown[] : []) {
+    for (const entry of listOf((phase as Record<string, unknown>).items)) {
       if (!entry || typeof entry !== 'object' || items.length >= MAX_ITEMS) continue;
       const item = entry as Record<string, unknown>;
       const title = text(item.title);
@@ -62,13 +82,19 @@ export function parseDesign(reply: string): DesignDraft | null {
   return { goal: text(record.goal), items };
 }
 
-const noTools: HarnessTools = {
-  submitReport: async () => ({ ok: false, message: 'Do not submit a report here. Reply with the JSON plan as your final message.' }),
-  requestUserInput: async () => 'Decide from what you read; the user reviews the plan before it is kept.',
-};
-
 export async function runDesign(options: { project: string; runtime: Runtime; brief?: string; language?: 'en' | 'ko'; signal?: AbortSignal }): Promise<DesignResult> {
-  const session = await options.runtime.startSession({ role: 'lead', cwd: options.project, access: 'read-only', instructions: instructions(options.language ?? 'en'), skills: [], tools: noTools, effort: 'medium' });
+  let submitted: DesignDraft | null = null;
+  // The plan comes through submit_report, so a malformed one is answered with what to fix and sent again.
+  const tools: HarnessTools = {
+    submitReport: async value => {
+      const draft = designFrom(value);
+      if (!draft) return { ok: false, message: 'The plan could not be read. Send one object: {"goal": string, "phases": [{"name": string, "items": [{"title": string, "detail": string, "request": string, "done": boolean, "evidence": string}]}]} with at least one item that has a title.' };
+      submitted = draft;
+      return { ok: true, message: `Plan received (${draft.items.length} items). You are done.` };
+    },
+    requestUserInput: async () => 'Decide from what you read; the user reviews the plan before it is kept.',
+  };
+  const session = await options.runtime.startSession({ role: 'lead', cwd: options.project, access: 'read-only', instructions: instructions(options.language ?? 'en'), skills: [], tools, effort: 'medium' });
   let reply = '';
   let failure = '';
   try {
@@ -80,7 +106,7 @@ export async function runDesign(options: { project: string; runtime: Runtime; br
     await session.close().catch(() => {});
     await (options.runtime as Runtime & { close?: () => Promise<void> }).close?.().catch(() => {});
   }
-  const draft = parseDesign(reply);
+  const draft = submitted ?? parseDesign(reply);
   if (draft) return { ok: true, draft };
-  return { ok: false, error: failure || 'The reply could not be read as a plan.', ...(reply ? { raw: reply.slice(0, 4000) } : {}) };
+  return { ok: false, error: failure || `The reply could not be read as a plan.${reply ? ` It began: "${reply.replace(/\s+/g, ' ').slice(0, 200)}"` : ' The model sent no reply.'}`, ...(reply ? { raw: reply.slice(0, 4000) } : {}) };
 }
