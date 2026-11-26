@@ -663,6 +663,7 @@ function QuestionBlock({ pending }: { pending: Pending }) {
       <strong>{t('needsAnswer')}</strong>
       <p>{pending.question}</p>
       {pending.options?.length ? <div className="row">{pending.options.map(option => <button key={option} className="option" onClick={() => { void send(option); }}>{option}</button>)}</div> : null}
+      <p className="muted small">{pending.options?.length ? t('answerHintOptions') : t('answerHint')}</p>
       {error ? <p className="error">{error}</p> : null}
     </div>
   );
