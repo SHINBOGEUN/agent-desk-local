@@ -37,7 +37,8 @@ export function normalizeReportedPath(raw: string, cwd: string): string {
 
 /** G2: what the builder reported must equal what actually changed. */
 export function checkChangeReport(input: { attempt: number; cwd: string; reported: readonly string[]; diff: Diff; ignore: readonly string[]; language?: Language }): GateResult {
-  const reported = new Set(input.reported.map(file => normalizeReportedPath(file, input.cwd)).filter(file => file && !matchesIgnore(file, false, input.ignore)));
+  // .agent-desk/ is the harness's own folder (settings, notes, the to-do list): not part of a change, whatever git status shows.
+  const reported = new Set(input.reported.map(file => normalizeReportedPath(file, input.cwd)).filter(file => file && !file.startsWith('.agent-desk/') && !matchesIgnore(file, false, input.ignore)));
   const actual = new Set(input.diff.all);
   const unreported = [...actual].filter(file => !reported.has(file)).sort();
   const falseClaims = [...reported].filter(file => !actual.has(file)).sort();

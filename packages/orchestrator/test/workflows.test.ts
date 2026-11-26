@@ -145,3 +145,21 @@ test('skills: each role session gets its own skills, listed by id, description a
   assert.deepEqual(leadTurn?.options.skills, []);
   assert.doesNotMatch(leadTurn?.options.instructions ?? '', /SKILL\.md/);
 });
+
+test('plan-build: conditions given with the go-ahead reach the builder with the request', async () => {
+  const runtime = new FakeRuntime({ scripts: { lead: [script([{ report: classifyPlanBuild }]), script([{ report: plan }])], builder: [script([{ writeFile: { path: 'ok.txt', content: 'x' } }, { report: builderReport }])] } });
+  const result = await go(runtime, tmp(), { verify: [VERIFY], confirmPlan: async () => ({ proceed: true, note: 'app side only, no migrations' }) });
+  assert.equal(result.status, 'completed', result.reason);
+  const build = runtime.turns.find(turn => turn.role === 'builder')!;
+  assert.match(build.input.text, /User's instructions: app side only, no migrations/);
+  assert.match(build.input.text, /reported "unverified" with evidence that says the user excluded it/);
+});
+
+test('a verify command that fails before any change is called out as an old failure', async () => {
+  const builder = (summary: string) => ({ ...builderReport, summary, changedFiles: [] as string[] });
+  const runtime = new FakeRuntime({ scripts: { lead: [script([{ report: { workflow: 'build', requirements: [{ id: 'R1', text: 'create ok.txt', quote: 'do the thing' }], reason: 'small' } }])], builder: [script([{ report: builder('looked only') }], [{ writeFile: { path: 'ok.txt', content: 'x' } }, { report: builderReport }])] } });
+  const result = await go(runtime, tmp(), { verify: [VERIFY] });
+  assert.equal(result.status, 'completed', result.reason);
+  const redo = runtime.turns.filter(turn => turn.role === 'builder')[1]!;
+  assert.match(redo.input.text, /no file has changed yet: it was already failing before this task/);
+});

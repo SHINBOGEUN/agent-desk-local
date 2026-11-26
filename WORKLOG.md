@@ -112,3 +112,33 @@ User feedback: investigation answers were hard to take in.
 - The text reply is still the fallback; a fenced ```json block is read first.
 - When nothing can be read, the error shows how the reply began, or that no reply came.
 - Tests: 276 passing.
+
+## Round 61 — MOYEOGO "정산 진행과 완료": why it went wrong
+
+The run took 3 attempts (redo 2) and did what the user had asked it not to do.
+
+**Causes**
+1. Harness bug: the answer to "이 계획으로 구현을 시작할까요?" was only checked for "중지".
+   - The user's conditions ("앱 쪽만, 서버 API·마이그레이션은 만들지 말 것, 이미 된 것은 근거만") were thrown away.
+   - The requirements from classify still said "서버 정산 요청의 미완성 범위를 구현", so the harness sent the builder back until it wrote the server RPC and a migration.
+2. Project state: `npm run check` already failed before any change, because of an outdated RPC test and Node module resolution.
+   - Attempt 1 changed nothing and was sent back for it, with no hint that the failure was old.
+   - The builder later fixed the test and tsconfig.
+3. Attempt 3 ran in a new session, told to list "every file changed since the start of the task".
+   - It listed `.agent-desk/*` (todo.json, role files, skills, notes) as changed files: git status showed them as uncommitted.
+   - The harness never counts `.agent-desk/`, so G2 would have called these false claims with the redo limit already used.
+
+**Fixes**
+- `confirmPlan` may return `{ proceed, note }`. `planAnswer()` reads the answer:
+  - 중지 / stop → stop;
+  - 진행 / 네 / empty → go;
+  - anything else → go with the text as the user's conditions.
+- The conditions are added to the request for the build and the review (`userPlanNote`): they override the plan and the requirements, and an excluded requirement is reported "unverified" with the reason, not as a failure.
+- The question now says conditions can be typed.
+- G2 drops reported paths under `.agent-desk/`. The builder rules say to leave out `.agent-desk/` and files that were already uncommitted ("git status is not the list").
+- When G3 fails and no file has changed yet, the redo reason says the check was already failing before the task and asks for the old cause.
+- UI:
+  - the attempts no longer list their files;
+  - "변경된 파일" is folded with a count;
+  - the question block says to answer in the composer instead of stopping.
+- Tests: 279 passing.

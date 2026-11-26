@@ -470,7 +470,11 @@ async function runBuild(ctx: RunContext, request: string, requirements: Requirem
         return failureResult(ctx, failedStep(g3.problems[0] ?? 'A verify command could not be run.', 'environment'), { ...base, builder: report });
       }
       const notDone = report.requirements.filter(entry => entry.status === 'not_done').map(entry => `Requirement ${entry.id} is reported as not done${entry.evidence ? `: ${entry.evidence}` : ''}.`);
-      let reasons = [...g2.problems, ...g3.problems, ...notDone];
+      // A check that fails while nothing has changed was already failing before this task: say so, so the
+      // builder looks for the old cause instead of its own (MOYEOGO run: a stale test failed npm run check).
+      const nothingChanged = !g3.ok && !g3.skipped && diffSnapshots(before, after).all.length === 0;
+      const baseline = nothingChanged ? [ctx.say('The verify command fails although no file has changed yet: it was already failing before this task. Find that cause (often an outdated test or setup), fix it only as far as the requirements need, and say so in the summary.', '아직 아무 파일도 바뀌지 않았는데 검증 명령이 실패합니다. 이 작업 전부터 실패하던 것입니다. 그 원인(낡은 테스트나 설정인 경우가 많습니다)을 찾아 요구사항에 필요한 만큼만 고치고, 요약에 그렇게 적어 주세요.')] : [];
+      let reasons = [...g2.problems, ...g3.problems, ...baseline, ...notDone];
       let review: ReviewOutcome = { kind: 'skipped', reason: 'earlier gates failed' };
       if (!reasons.length) {
         const previous = lastReview ? { snapshot: lastReview.snapshot, findings: lastReview.findings, diff: diffSnapshots(lastReview.snapshot, after) } : undefined;
@@ -628,15 +632,25 @@ export async function runRequest(request: string, config: RunConfig): Promise<Ru
     if (classify.workflow === 'plan-build') {
       const planned = await runPlan(ctx, request, classify.requirements, base);
       if ('stop' in planned) return planned.stop;
-      if (config.confirmPlan && !(await config.confirmPlan(planned.plan, classify.requirements))) {
+      const answer = config.confirmPlan ? await config.confirmPlan(planned.plan, classify.requirements) : true;
+      const decision = typeof answer === 'boolean' ? { proceed: answer } : answer;
+      if (!decision.proceed) {
         return finish(ctx, 'needs_user', ctx.say('You stopped the run after reading the plan. Nothing was changed.', '계획을 읽고 실행을 멈추셨습니다. 변경된 것은 없습니다.'), { ...base, plan: planned.plan });
       }
-      return await runBuild(ctx, request, classify.requirements, { ...base, plan: planned.plan }, planned.plan);
+      // Conditions the user gave with the go-ahead travel with the request, so the builder and the reviewer both see them.
+      const note = decision.note?.trim();
+      const buildRequest = note ? `${request}\n\n${userPlanNote(note)}` : request;
+      return await runBuild(ctx, buildRequest, classify.requirements, { ...base, plan: planned.plan }, planned.plan);
     }
     return finish(ctx, 'failed', ctx.say(`The "${classify.workflow}" workflow is not available in this version.`, `"${classify.workflow}" 워크플로는 이 버전에서 사용할 수 없습니다.`), base);
   } catch (error) {
     return finish(ctx, 'failed', error instanceof Error ? error.message : String(error));
   }
+}
+
+/** The user's answer to the plan, as it is added to the request for the build and the review. */
+export function userPlanNote(note: string): string {
+  return `The user read the plan and answered with these instructions. They override the plan and the requirements where they conflict: do not do what they exclude. A requirement (or the part of one) the user excluded is reported "unverified" with evidence that says the user excluded it; it is not a failure.\nUser's instructions: ${note}`;
 }
 
 /** 을 after a final consonant, 를 after a vowel (Korean object particle). */

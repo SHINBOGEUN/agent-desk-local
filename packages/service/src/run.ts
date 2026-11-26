@@ -212,7 +212,7 @@ export async function executeRun(options: ExecuteOptions): Promise<ExecuteOutcom
       readHistory: query => historyLookup(store, project, query),
       ...(vaultReady ? { readNotes: query => notesLookup(vault, query), noteText: (rel: string) => noteTextOf(vault, rel) } : {}),
       ...(vaultIndex ? { vaultIndex } : {}),
-      ...(ask ? { askUser: ask, confirmPlan: async plan => !['stop', '중지'].includes((await ask(language === 'ko' ? { question: `계획:\n${planText(plan, 'ko')}\n\n이 계획으로 구현을 시작할까요?`, options: ['진행', '중지'] } : { question: `Plan:\n${planText(plan)}\n\nStart building with this plan?`, options: ['proceed', 'stop'] })).trim().toLowerCase()) } : {}),
+      ...(ask ? { askUser: ask, confirmPlan: async plan => planAnswer(await ask(language === 'ko' ? { question: `계획:\n${planText(plan, 'ko')}\n\n이 계획으로 구현을 시작할까요? 조건이 있으면 입력창에 적어 보내세요.`, options: ['진행', '중지'] } : { question: `Plan:\n${planText(plan)}\n\nStart building with this plan? Type any conditions in the box below.`, options: ['proceed', 'stop'] })) } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(previousBrief ? { previousBrief } : {}),
       ...(ignore.length ? { ignore } : {}),
@@ -306,4 +306,13 @@ export function dryRun(options: Pick<ExecuteOptions, 'project' | 'env' | 'platfo
     problems,
     notes,
   };
+}
+
+/** The answer to "start building with this plan?": stop, a plain go-ahead, or a go-ahead with the user's conditions. */
+export function planAnswer(answer: string): { proceed: boolean; note?: string } {
+  const text = answer.trim();
+  const plain = text.toLowerCase().replace(/[.!。]+$/, '');
+  if (['stop', '중지', '멈춰', '그만'].includes(plain)) return { proceed: false };
+  if (!plain || ['proceed', 'yes', 'ok', 'go', '진행', '예', '네', '응', '좋아', '진행해'].includes(plain)) return { proceed: true };
+  return { proceed: true, note: text };
 }

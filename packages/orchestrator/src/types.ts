@@ -50,7 +50,8 @@ export interface RunConfig {
   /** Extra shell command prefixes sessions may run without asking (runtimes that use the approval broker). */
   allowCommands?: string[];
   /** plan-build: called with the plan before the build starts; returning false stops the run (needs_user). Omitted means the plan is accepted. */
-  confirmPlan?: (plan: PlanReport, requirements: Requirement[]) => Promise<boolean>;
+  /** Asked after the plan. false (or proceed: false) stops; a note is the user's own instructions for the build. */
+  confirmPlan?: (plan: PlanReport, requirements: Requirement[]) => Promise<boolean | { proceed: boolean; note?: string }>;
   /** Maximum REDO rounds after the first build attempt. Default 2. */
   redoLimit?: number;
   /** Per-role access from role files. Only the builder can be restricted; other roles are always read-only. */

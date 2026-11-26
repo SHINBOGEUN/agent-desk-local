@@ -43,6 +43,8 @@ test('G2 compares the report with the real changes', () => {
   assert.equal(bad.ok, false);
   assert.deepEqual(bad.data?.unreported, ['old.js']);
   assert.deepEqual(bad.data?.falseClaims, ['ghost.js']);
+  // .agent-desk/ belongs to the harness: listing it (as git status shows it) is not a false claim
+  assert.equal(checkChangeReport({ attempt: 0, cwd: '/p', reported: ['new.js', 'old.js', '.agent-desk/todo.json', '.agent-desk/agents/builder.md'], diff, ignore: [] }).ok, true);
   const flagged = checkChangeReport({ attempt: 0, cwd: '/p', reported: ['a.test.js', 'tests/b.js', 'src/c.js'], diff: { added: [], modified: ['a.test.js', 'tests/b.js', 'src/c.js'], deleted: [], all: ['a.test.js', 'src/c.js', 'tests/b.js'] }, ignore: [] });
   assert.deepEqual(flagged.data?.testFilesChanged, ['a.test.js', 'tests/b.js']);
   assert.equal(isTestPath('src/spec.helpers.js'), false);
