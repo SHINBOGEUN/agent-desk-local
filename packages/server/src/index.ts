@@ -165,7 +165,7 @@ export function createServer(options: ServerOptions): LocalServer {
           resolveId(runId);
         },
       }).then(outcome => {
-        if (todoId && outcome.ok) { try { if (finishTodoRun(project, outcome.runId, outcome.result.status)) writeTodoNote(project, loadTodo(project), language === 'ko' ? 'ko' : 'en'); } catch { /* the run result stands */ } }
+        if (todoId && outcome.ok) { try { if (finishTodoRun(project, outcome.runId, outcome.result.status, outcome.result.unverified ?? [], language === 'ko' ? 'ko' : 'en')) writeTodoNote(project, loadTodo(project), language === 'ko' ? 'ko' : 'en'); } catch { /* the run result stands */ } }
         if (!outcome.ok && !started) rejectId(new HttpError(outcome.code === 64 ? 400 : 500, outcome.message));
       }).catch(error => {
         if (!started) rejectId(error as Error);
@@ -439,7 +439,7 @@ export function createServer(options: ServerOptions): LocalServer {
       try {
         if (body.op === 'add') plan = addTodoItems(project, entries(body.items));
         else if (body.op === 'replace') plan = replaceTodo(project, typeof body.goal === 'string' ? body.goal : '', entries(body.items));
-        else if (body.op === 'edit' && typeof body.id === 'string') plan = editTodo(project, { id: body.id, ...(typeof body.status === 'string' ? { status: body.status as TodoStatus } : {}), ...(typeof body.title === 'string' ? { title: body.title } : {}), ...(typeof body.detail === 'string' ? { detail: body.detail } : {}), ...(typeof body.request === 'string' ? { request: body.request } : {}), ...(typeof body.phase === 'string' ? { phase: body.phase } : {}), ...(body.remove === true ? { remove: true } : {}) });
+        else if (body.op === 'edit' && typeof body.id === 'string') plan = editTodo(project, { id: body.id, ...(typeof body.status === 'string' ? { status: body.status as TodoStatus } : {}), ...(typeof body.title === 'string' ? { title: body.title } : {}), ...(typeof body.detail === 'string' ? { detail: body.detail } : {}), ...(typeof body.request === 'string' ? { request: body.request } : {}), ...(typeof body.phase === 'string' ? { phase: body.phase } : {}), ...(typeof body.note === 'string' ? { note: body.note } : {}), ...(body.remove === true ? { remove: true } : {}) });
         else throw new HttpError(400, 'op must be add, replace or edit (with id)');
       } catch (error) {
         if (error instanceof HttpError) throw error;

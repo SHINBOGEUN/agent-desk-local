@@ -56,3 +56,18 @@ test('edit changes fields, toggles status and removes; the note groups items by 
   assert.deepEqual(plan.items.map(item => item.id), ['T2']);
   assert.throws(() => editTodo(project, { id: 'T1', status: 'done' }), /no todo item/);
 });
+
+test('memo: the user edits it; a finished run adds what it could not verify, once, even when not completed', () => {
+  const project = tmp();
+  addTodoItems(project, [{ title: 'Settlement', request: 'do it' }]);
+  editTodo(project, { id: 'T1', note: '폰에서 두 계정으로 확인' });
+  linkTodoRun(project, 'T1', 68);
+  const item = finishTodoRun(project, 68, 'needs_review', ['원격 Supabase 적용 여부', '기기 간 정산 흐름'], 'ko')!;
+  assert.equal(item.status, 'doing');
+  assert.equal(item.note, '폰에서 두 계정으로 확인\n\n#68 확인 못 함:\n- 원격 Supabase 적용 여부\n- 기기 간 정산 흐름');
+  finishTodoRun(project, 68, 'needs_review', ['again'], 'ko');
+  assert.equal(loadTodo(project).items[0]!.note!.split('#68').length, 2);
+  assert.match(todoNoteText(loadTodo(project), 'ko').text, /- \[\/\] T1 Settlement\n  > 폰에서 두 계정으로 확인\n  >\n  > #68 확인 못 함:/);
+  editTodo(project, { id: 'T1', note: '' });
+  assert.equal(loadTodo(project).items[0]!.note, undefined);
+});

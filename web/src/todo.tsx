@@ -43,6 +43,7 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
   const [newTitle, setNewTitle] = useState('');
   const [newRequest, setNewRequest] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState<Record<string, string>>({});
 
   useEffect(() => { api.todo(project).then(loaded => { setPlan(loaded); if (!loaded.items.length) setDesignOpen(true); }).catch(caught => setError(errorText(caught))); }, [project]);
   useEffect(() => { const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
@@ -133,10 +134,14 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
                         {item.status === 'doing' ? <span className="badge tone-warning">{t('todoDoing')}{item.runs.length ? ` #${item.runs.at(-1)}` : ''}</span> : null}
                         {item.status === 'doing' && item.runs.length && runStatus?.(item.runs.at(-1)!) && runStatus(item.runs.at(-1)!) !== 'running' ? <span className="todo-why">{t('todoDoingWhy', { id: item.runs.at(-1)!, status: t(`status_${runStatus(item.runs.at(-1)!)}` as 'status_completed') })}</span> : null}
                         {item.detail ? <span className="muted">{item.detail}</span> : null}
+                        {item.note ? <span className="todo-note">{item.note}</span> : null}
                       </button>
                       {item.status !== 'done' ? <button className="small" disabled={busy} onClick={() => { void start(item); }}>{t('todoStart')}</button> : <span />}
                       {open === item.id ? (
                         <div className="todo-more">
+                          <div className="label">{t('todoNote')}</div>
+                          <textarea rows={3} value={noteDraft[item.id] ?? item.note ?? ''} placeholder={t('todoNotePlaceholder')} onChange={event => setNoteDraft(current => ({ ...current, [item.id]: event.target.value }))} />
+                          {(noteDraft[item.id] ?? item.note ?? '') !== (item.note ?? '') ? <button className="small" onClick={() => { void apply(api.todoEdit(project, { id: item.id, note: noteDraft[item.id] ?? '' }, lang)).then(() => setNoteDraft(current => { const next = { ...current }; delete next[item.id]; return next; })); }}>{t('todoNoteSave')}</button> : null}
                           <div className="label">{t('todoRequest')}</div>
                           <p className="prose small">{item.request}</p>
                           {item.evidence ? <p className="todo-evidence">{item.evidence}</p> : null}

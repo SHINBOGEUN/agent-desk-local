@@ -20,6 +20,8 @@ export interface TodoItem {
   runs: number[];
   /** Why the item was already done when the plan was drafted (file:line or a note). */
   evidence?: string;
+  /** The user's memo, and what runs left unverified ("#68 확인 못 함: ..."). */
+  note?: string;
 }
 
 export interface TodoPlan {
@@ -31,6 +33,7 @@ export interface TodoPlan {
 export interface NewTodo { title: string; request: string; detail?: string; phase?: string; status?: TodoStatus; evidence?: string }
 
 const MAX_ITEMS = 200;
+const NOTE_MAX = 3000;
 const STATUSES: readonly TodoStatus[] = ['todo', 'doing', 'done'];
 
 export const todoPath = (project: string): string => path.join(project, '.agent-desk', 'todo.json');
@@ -52,7 +55,8 @@ export function loadTodo(project: string): TodoPlan {
     const detail = clean(item.detail, 2000);
     const phase = clean(item.phase, 120);
     const evidence = clean(item.evidence, 500);
-    items.push({ id, title, request: clean(item.request, 4000) || title, status, runs: Array.isArray(item.runs) ? item.runs.filter((run): run is number => Number.isInteger(run)) : [], ...(detail ? { detail } : {}), ...(phase ? { phase } : {}), ...(evidence ? { evidence } : {}) });
+    const note = clean(item.note, NOTE_MAX);
+    items.push({ id, title, request: clean(item.request, 4000) || title, status, runs: Array.isArray(item.runs) ? item.runs.filter((run): run is number => Number.isInteger(run)) : [], ...(detail ? { detail } : {}), ...(phase ? { phase } : {}), ...(evidence ? { evidence } : {}), ...(note ? { note } : {}) });
   }
   return { goal: clean(record.goal, 2000), items, updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : null };
 }
@@ -110,7 +114,7 @@ export function replaceTodo(project: string, goal: string, entries: readonly New
   return saveTodo(project, { goal: clean(goal, 2000) || old.goal, items, updatedAt: null });
 }
 
-export type TodoEdit = { id: string; status?: TodoStatus; title?: string; detail?: string; request?: string; phase?: string; remove?: boolean };
+export type TodoEdit = { id: string; status?: TodoStatus; title?: string; detail?: string; request?: string; phase?: string; note?: string; remove?: boolean };
 
 export function editTodo(project: string, edit: TodoEdit): TodoPlan {
   const plan = loadTodo(project);
@@ -124,6 +128,7 @@ export function editTodo(project: string, edit: TodoEdit): TodoPlan {
     if (edit.request !== undefined) item.request = clean(edit.request, 4000) || item.title;
     if (edit.detail !== undefined) { const detail = clean(edit.detail, 2000); if (detail) item.detail = detail; else delete item.detail; }
     if (edit.phase !== undefined) { const phase = clean(edit.phase, 120); if (phase) item.phase = phase; else delete item.phase; }
+    if (edit.note !== undefined) { const note = clean(edit.note, NOTE_MAX); if (note) item.note = note; else delete item.note; }
     plan.items[index] = item;
   }
   return saveTodo(project, plan);
@@ -139,13 +144,21 @@ export function linkTodoRun(project: string, id: string, runId: number): TodoPla
   return saveTodo(project, plan);
 }
 
-/** A run finished: a completed run marks its item done. Anything else leaves it in progress for the user to judge. */
-export function finishTodoRun(project: string, runId: number, status: string): TodoItem | null {
-  if (status !== 'completed') return null;
+/**
+ * A run finished: a completed run marks its item done; anything else leaves it in progress for the user to judge.
+ * What the run could not verify is added to the item's memo either way, so it is not forgotten after checking it off.
+ */
+export function finishTodoRun(project: string, runId: number, status: string, unverified: readonly string[] = [], lang: 'en' | 'ko' = 'en'): TodoItem | null {
   const plan = loadTodo(project);
   const item = plan.items.find(entry => entry.runs.includes(runId) && entry.status === 'doing');
   if (!item) return null;
-  item.status = 'done';
+  if (status === 'completed') item.status = 'done';
+  const open = unverified.map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 5);
+  if (open.length && !(item.note ?? '').includes(`#${runId} `)) {
+    const block = `#${runId} ${lang === 'ko' ? '확인 못 함' : 'not verified'}:\n${open.map(line => `- ${line.slice(0, 300)}`).join('\n')}`;
+    item.note = clean(item.note ? `${item.note}\n\n${block}` : block, NOTE_MAX);
+  }
+  if (status !== 'completed' && !open.length) return null;
   saveTodo(project, plan);
   return item;
 }
@@ -167,6 +180,7 @@ export function todoNoteText(plan: TodoPlan, lang: 'en' | 'ko'): { path: string;
     for (const item of plan.items.filter(entry => (entry.phase ?? '') === phase)) {
       const mark = item.status === 'done' ? 'x' : item.status === 'doing' ? '/' : ' ';
       lines.push(`- [${mark}] ${item.id} ${item.title}${item.detail ? ` — ${item.detail}` : ''}`);
+      if (item.note) lines.push(...item.note.split('\n').map(line => `  ${line ? `> ${line}` : '>'}`));
     }
     lines.push('');
   }

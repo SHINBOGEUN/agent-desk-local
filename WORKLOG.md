@@ -191,3 +191,11 @@ The user wanted the harness to commit and push, with rules for messages: Korean 
   - a "커밋 후 푸시" checkbox, then "커밋하고 푸시".
 
 **Tests**: 284 passing (project git tests on a temp repo, a server endpoint test).
+
+## Round 64 — To-do memo
+
+- The user wanted to leave a memo on a to-do item (T7: implementation done, but the remote migration and the phone test remain).
+- TodoItem has `note`. It is edited in the expanded item ("메모", 저장), shown under the item title, and written to the vault plan as a quote under the item.
+- When a run started from an item finishes, its `unverified` list is added to the memo as "#<run> 확인 못 함:" (at most 5 lines, once per run), whether or not the run completed. What was left unchecked stays visible after the box is ticked.
+- An item still in progress says how its last run ended (round 63 follow-up).
+- Tests: 285 passing.

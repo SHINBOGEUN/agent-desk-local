@@ -124,7 +124,7 @@ export const api = {
   todo: (project: string): Promise<TodoPlan> => request('GET', `/api/project/todo?path=${encodeURIComponent(project)}`),
   todoAdd: (project: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'add', items, lang }),
   todoReplace: (project: string, goal: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'replace', goal, items, lang }),
-  todoEdit: (project: string, edit: { id: string; status?: TodoStatus; title?: string; detail?: string; request?: string; remove?: boolean }, lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'edit', ...edit, lang }),
+  todoEdit: (project: string, edit: { id: string; status?: TodoStatus; title?: string; detail?: string; request?: string; note?: string; remove?: boolean }, lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'edit', ...edit, lang }),
   todoDesign: (project: string, brief: string, language: 'en' | 'ko'): Promise<{ ok: boolean; draft?: { goal: string; items: NewTodo[] }; error?: string }> => request('POST', '/api/project/todo/design', { project, brief, language }),
   teamDraft: (project: string, language: 'en' | 'ko'): Promise<{ ok: boolean; draft?: TeamDraft; error?: string; runtime?: string }> => request('POST', '/api/project/team-draft', { project, language }),
   applyTeamDraft: (body: { project: string; rules: Record<string, string[]>; skills: TeamDraftSkill[] }): Promise<{ written: string[]; errors: string[] }> => request('POST', '/api/project/team-draft/apply', body),
@@ -169,7 +169,7 @@ export interface TeamDraft { rules: Partial<Record<string, string[]>>; skills: T
 
 export interface NextStep { title: string; request: string }
 export type TodoStatus = 'todo' | 'doing' | 'done';
-export interface TodoItem { id: string; title: string; detail?: string; request: string; phase?: string; status: TodoStatus; runs: number[]; evidence?: string }
+export interface TodoItem { id: string; title: string; detail?: string; request: string; phase?: string; status: TodoStatus; runs: number[]; evidence?: string; note?: string }
 export interface TodoPlan { goal: string; items: TodoItem[]; updatedAt: string | null }
 export interface NewTodo { title: string; request: string; detail?: string; phase?: string; status?: TodoStatus; evidence?: string }
 export interface GitState { repo: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; files: { path: string; code: string; untracked: boolean; secret: boolean; harness: boolean }[]; language: 'en' | 'ko'; push: boolean; suggested: string; suggestedProblems: string[]; runFiles: string[] }
