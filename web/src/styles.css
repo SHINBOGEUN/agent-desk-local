@@ -689,3 +689,13 @@ button.plain { background: none; border: 0; padding: 0; color: inherit; font: in
 .todo-add { display: grid; grid-template-columns: 1fr 1.4fr auto; gap: 8px; }
 .start-design { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; margin-top: 12px; border: 1px dashed var(--line); border-radius: var(--radius); }
 .start-design p { margin: 2px 0 0; font-size: 12px; }
+
+/* commit dialog */
+.commit-dialog { width: min(760px, 94vw); }
+.commit-files { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
+.commit-files label { display: flex; gap: 8px; align-items: center; }
+.commit-code { width: 48px; color: var(--muted); font-size: 11px; }
+.commit-dialog textarea { width: 100%; font-family: var(--mono); font-size: 12px; }
+.commit-push { display: flex; gap: 6px; align-items: center; font-size: 13px; margin-right: auto; }
+.chat-head h2 { white-space: nowrap; }
+.chat-head .ghost.small { white-space: nowrap; }

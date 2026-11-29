@@ -155,3 +155,39 @@ The run took 3 attempts (redo 2) and did what the user had asked it not to do.
   - the README had lost links nobody asked to remove.
 - One redo fixed all six.
 - Bug found: the warning for a detected verify command always said `npm test`, even when the harness ran `npm run check`. It now names the command that ran.
+
+## Round 63 — Commit and push from the dashboard, with commit rules
+
+The user wanted the harness to commit and push, with rules for messages: Korean only, and never say that Codex or Claude did it.
+
+**Builder**
+- The builder report gains an optional `commitMessage`.
+- The builder gets the commit rules in its notes:
+  - built-in rules by language (Korean: write in Korean, first line about 50 characters, body for why, no tool or model names, no Co-Authored-By or Generated-with lines);
+  - then the project's own `config.commit.rules`.
+- The builder is told not to run git add, commit or push itself.
+
+**`packages/project/src/git-commit.ts`**
+- `gitInfo`: branch, upstream, ahead and behind, and changed files.
+  - It uses `-uall` and decodes quoted Korean paths.
+  - Each file is flagged as a secret or a harness file (`.agent-desk/`).
+- `commitFiles`: `git add` and `git commit --only -F -`, for exactly the chosen files.
+  - It refuses secrets: .env*, except the example/sample/template files, keystore/jks/pem/p12/key, google-services.json, GoogleService-Info.plist, id_rsa/ed25519, service-account and credentials JSON.
+- `pushBranch`: `git push`, or `push -u origin <branch>` when there is no upstream. `GIT_TERMINAL_PROMPT=0` keeps it from hanging.
+- `cleanCommitMessage` drops attribution lines. `commitMessageProblems` refuses tool or model names (CLAUDE.md as a file name is fine) and, for Korean, a first line without Hangul.
+
+**Config and server**
+- New config block `commit: { language, rules, push }`.
+- GET /api/project/git returns the state and the selected run's suggested message, cleaned.
+- POST /api/project/commit validates the message, commits, pushes if asked, and is refused while a run is active.
+
+**UI**
+- A "커밋" button in the conversation header opens "커밋과 푸시":
+  - branch and upstream;
+  - project files checked;
+  - `.agent-desk/` folded and unchecked;
+  - secrets listed but not selectable;
+  - the message prefilled from the run;
+  - a "커밋 후 푸시" checkbox, then "커밋하고 푸시".
+
+**Tests**: 284 passing (project git tests on a temp repo, a server endpoint test).

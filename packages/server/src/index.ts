@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, todoNoteText } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems } from '#project';
 import type { NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { applyTeamDraft, runTeamDraft, runDesign, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
@@ -401,6 +401,31 @@ export function createServer(options: ServerOptions): LocalServer {
       const available = (['codex', 'claude'] as const).filter(kind => locate(kind, options.env, options.platform, saved));
       const draft = draftFromInspection(inspectProject(project), available);
       return send(res, 200, { written: writeDraft(project, draft), rationale: draft.rationale });
+    }
+    if (method === 'GET' && p === '/api/project/git') {
+      // What would be committed, and the message the run's builder suggested (cleaned of attribution lines).
+      const project = projectDir(url.searchParams.get('path'));
+      const config = loadProject(project).config;
+      const language = config.commit?.language ?? config.language ?? (url.searchParams.get('lang') === 'ko' ? 'ko' : 'en');
+      const runId = Number(url.searchParams.get('runId'));
+      const report = Number.isInteger(runId) && runId > 0 ? withStore(store => store.getReport(runId)) as { builder?: { commitMessage?: string; changedFiles?: string[] } } | null : null;
+      const suggested = report?.builder?.commitMessage ? cleanCommitMessage(report.builder.commitMessage) : '';
+      return send(res, 200, { ...gitInfo(project), language, push: config.commit?.push ?? true, suggested, suggestedProblems: suggested ? commitMessageProblems(suggested, language) : [], runFiles: report?.builder?.changedFiles ?? [] });
+    }
+    if (method === 'POST' && p === '/api/project/commit') {
+      const body = await readBody(req);
+      const project = projectDir(body.project);
+      notWhileRunning(project);
+      const config = loadProject(project).config;
+      const language = config.commit?.language ?? config.language ?? (body.lang === 'ko' ? 'ko' : 'en');
+      const message = cleanCommitMessage(typeof body.message === 'string' ? body.message : '');
+      const problems = commitMessageProblems(message, language);
+      if (problems.length) return send(res, 422, { ok: false, error: problems[0], errors: problems });
+      const files = Array.isArray(body.files) ? body.files.filter((file): file is string => typeof file === 'string') : [];
+      const commit = commitFiles(project, files, message);
+      if (!commit.ok) return send(res, 422, { ok: false, error: commit.output, commit });
+      const push = body.push === true ? pushBranch(project) : null;
+      return send(res, 200, { ok: true, commit, ...(push ? { push } : {}), info: gitInfo(project) });
     }
     if (method === 'GET' && p === '/api/project/todo') {
       return send(res, 200, loadTodo(projectDir(url.searchParams.get('path'))));

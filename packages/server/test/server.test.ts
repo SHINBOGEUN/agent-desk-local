@@ -414,3 +414,23 @@ test('to-do list: add and edit items, a run started from an item marks it doing 
     assert.equal((await call(port, 'POST', '/api/project/todo', { token, body: { project, op: 'nope' } })).status, 400);
   } finally { await server.close(); }
 });
+
+test('commit endpoint: lists changes, refuses tool names in the message, commits the chosen files', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const project = tmp();
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: project, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main'); git('config', 'user.name', 'tester'); git('config', 'user.email', 't@example.test');
+  fs.writeFileSync(path.join(project, 'a.txt'), 'a\n'); git('add', '.'); git('commit', '-q', '-m', 'init');
+  fs.writeFileSync(path.join(project, 'a.txt'), 'b\n');
+  const { server, port, token } = await start(new FakeRuntime({ scripts: {} }));
+  try {
+    const info = JSON.parse((await call(port, 'GET', `/api/project/git?path=${encodeURIComponent(project)}&lang=ko`)).body) as { branch: string; files: { path: string }[]; language: string };
+    assert.equal(info.branch, 'main');
+    assert.deepEqual(info.files.map(file => file.path), ['a.txt']);
+    const refused = await call(port, 'POST', '/api/project/commit', { token, body: { project, files: ['a.txt'], message: 'Claude가 수정', push: false, lang: 'ko' } });
+    assert.equal(refused.status, 422);
+    const done = await call(port, 'POST', '/api/project/commit', { token, body: { project, files: ['a.txt'], message: '내용 수정\n\nCo-Authored-By: Codex <x>', push: false, lang: 'ko' } });
+    assert.equal(done.status, 200, done.body);
+    assert.equal(git('log', '-1', '--format=%B').trim(), '내용 수정');
+  } finally { await server.close(); }
+});

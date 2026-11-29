@@ -55,6 +55,8 @@ export interface ProjectConfig {
   /** Notes folder (an Obsidian vault, or a folder inside one): absolute, or relative to the project. Default .agent-desk/notes. */
   vault?: string;
   limits?: { redo?: number; tokens?: number; minutes?: number; codexUsagePercent?: number; switchAtCodexPercent?: number };
+  /** Commit messages: language (default: the run language), extra rules after the built-in ones, and whether the dashboard pushes after committing (default true). */
+  commit?: { language?: 'en' | 'ko'; rules?: string[]; push?: boolean };
 }
 
 export type ConfigResult = { ok: true; config: ProjectConfig; exists: boolean } | { ok: false; errors: string[] };
@@ -68,7 +70,7 @@ const KINDS = ['codex', 'claude', 'fake'];
 export function validateConfig(raw: unknown): ConfigResult {
   const errors: string[] = [];
   if (!isRecord(raw)) return { ok: false, errors: ['config: expected a JSON object'] };
-  for (const key of Object.keys(raw)) if (!['mode', 'runtimes', 'roles', 'skills', 'verify', 'review', 'language', 'ignore', 'allowCommands', 'limits', 'vault'].includes(key)) errors.push(`config.${key}: unknown key`);
+  for (const key of Object.keys(raw)) if (!['mode', 'runtimes', 'roles', 'skills', 'verify', 'review', 'language', 'ignore', 'allowCommands', 'limits', 'vault', 'commit'].includes(key)) errors.push(`config.${key}: unknown key`);
   if (raw.mode !== undefined) {
     if (!(RUNTIME_MODES as readonly unknown[]).includes(raw.mode)) errors.push(`config.mode: expected one of ${RUNTIME_MODES.map(mode => `"${mode}"`).join(', ')}`);
     if (raw.runtimes !== undefined) errors.push('config.mode and config.runtimes both set; keep one');
@@ -98,6 +100,15 @@ export function validateConfig(raw: unknown): ConfigResult {
   if (raw.review !== undefined && !['always', 'auto', 'never', 'self'].includes(raw.review as string)) errors.push('config.review: expected "always", "auto", "never" or "self"');
   if (raw.language !== undefined && !['en', 'ko'].includes(raw.language as string)) errors.push('config.language: expected "en" or "ko"');
   if (raw.vault !== undefined && (typeof raw.vault !== 'string' || !raw.vault.trim())) errors.push('config.vault: expected a folder path');
+  if (raw.commit !== undefined) {
+    if (!isRecord(raw.commit)) errors.push('config.commit: expected an object');
+    else for (const [key, value] of Object.entries(raw.commit)) {
+      if (key === 'language') { if (!['en', 'ko'].includes(value as string)) errors.push('config.commit.language: expected "en" or "ko"'); }
+      else if (key === 'rules') { if (!stringList(value)) errors.push('config.commit.rules: expected a list of rules'); }
+      else if (key === 'push') { if (typeof value !== 'boolean') errors.push('config.commit.push: expected true or false'); }
+      else errors.push(`config.commit.${key}: unknown key`);
+    }
+  }
   if (raw.limits !== undefined) {
     if (!isRecord(raw.limits)) errors.push('config.limits: expected an object');
     else for (const [key, value] of Object.entries(raw.limits)) {

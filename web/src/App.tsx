@@ -12,6 +12,7 @@ import { NotesView } from './notes.tsx';
 import { StartCard, SURVEY_KEY } from './start.tsx';
 import { CloneDialog } from './clone.tsx';
 import { TodoPanel, useTodo } from './todo.tsx';
+import { CommitDialog } from './commit.tsx';
 
 /** Set when a project was just imported with "survey right after": the run view starts the survey once. */
 const AUTO_SURVEY_KEY = (project: string): string => `agent-desk.autoSurvey:${project}`;
@@ -682,6 +683,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
   const [settingsFor, setSettingsFor] = useState<{ role?: string; skill?: string } | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [todoOpen, setTodoOpen] = useState<{ design: boolean } | null>(null);
+  const [commitOpen, setCommitOpen] = useState(false);
   const { plan: todoPlan, reload: reloadTodo } = useTodo(project);
   const openTarget = (target: string): void => {
     const where = targetLocation(target);
@@ -823,6 +825,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
             <button className="path" title={t('changeProject')} onClick={onOpen}>{projectName(project)}</button>
           </div>
           <button className="ghost small push todo-open" onClick={() => setTodoOpen({ design: false })}>{t('todoButton')}{todoPlan?.items.length ? <span className="todo-count">{todoPlan.items.filter(item => item.status === 'done').length}/{todoPlan.items.length}</span> : null}</button>
+          <button className="ghost small" onClick={() => setCommitOpen(true)}>{t('commitButton')}</button>
           {thread.length ? <button className="ghost small" onClick={() => setShowStart(true)}>{t('startOpen')}</button> : null}
           <button className="ghost small" onClick={() => setSettingsFor({})}>{t('editTeam')}</button>
         </header>
@@ -881,6 +884,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
           <p className="composer-hint">{t('sendHint')}</p>
         </div>
       </section>
+      {commitOpen ? <CommitDialog project={project} runId={selected?.id ?? null} busy={activeHere} onClose={() => setCommitOpen(false)} /> : null}
       {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} /> : null}
       {settingsFor ? <SettingsPanel project={project} runtimes={teamRuntimes} busy={activeHere} initialRole={settingsFor.role} initialSkill={settingsFor.skill} onClose={() => setSettingsFor(null)} onSaved={() => { api.project(project).then(setInfo).catch(() => undefined); }} /> : null}
     </div>

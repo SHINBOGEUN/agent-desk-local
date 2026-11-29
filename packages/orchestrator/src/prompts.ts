@@ -58,6 +58,7 @@ const BUILDER = [
   '- changedFiles must list every file you added, changed or deleted, and nothing else. Leave out .agent-desk/ (the harness\'s own folder) and files that were already uncommitted before you started; git status is not the list.',
   '- commandsRun lists only commands you actually ran in this step, with their real exit codes; the harness compares it with what ran.',
   '- Include one "requirements" entry for every requirement id you were given. Use "unverified" when you could not check it, and say what you could not check in "unverified".',
+  '- "commitMessage": a commit message for the whole change (all attempts), following the commit rules in the project notes below. Do not run git add, git commit or git push yourself; the user commits from the dashboard.',
   '- Optional "memorySuggestions": up to 3 short facts about the PROJECT (not about this change) that a future run would need and could not easily find: a non-obvious command or port, a rule that is not written down, or a decision the user stated in the request that later work must follow (a library, a convention, a limit), with the reason when the user gave one, e.g. "Payments use Toss (the user chose it for fees)". The user approves each one. Skip it when there are none.',
 ].join('\n');
 

@@ -38,6 +38,7 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         risks: { type: 'array', items: { type: 'string' } },
         findings: { type: 'array', items: { type: 'object' } },
         headline: { type: 'string' },
+        commitMessage: { type: 'string' },
         next: { type: 'array', items: { type: 'object' } },
       },
       additionalProperties: true,

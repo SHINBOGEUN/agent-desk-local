@@ -72,7 +72,9 @@ export type RequirementStatus = 'done' | 'not_done' | 'unverified';
 export interface BuilderReport {
   summary: string;
   changedFiles: string[];                                   // gate G2 compares this with the real diff
-  commandsRun: { command: string; exitCode: number }[];
+  commandsRun: { command: string; exitCode: number   /** A commit message for the change, written to the project's commit rules. */
+  commitMessage?: string;
+}[];
   requirements: { id: string; status: RequirementStatus; evidence: string }[];
   unverified: string[];                                     // what could not be checked, stated openly
   /** Optional: facts about the project (not about this change) that later runs should know. The user decides whether they are kept. */

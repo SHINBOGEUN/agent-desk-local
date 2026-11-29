@@ -119,6 +119,8 @@ export const api = {
   setVerify: (project: string, commands: string[]): Promise<{ ok: boolean }> => request('POST', '/api/project/verify', { project, commands }),
   writeOverview: (body: { project: string; goal: string; stack: string; rules: string[]; lang: 'en' | 'ko' }): Promise<{ ok: boolean; note: string; memoryErrors: string[] }> => request('POST', '/api/project/overview', body),
   cloneProject: (body: { url: string; parent: string; name?: string; branch?: string; install: boolean }): Promise<CloneReply> => request('POST', '/api/project/clone', body),
+  git: (project: string, runId: number | null, lang: 'en' | 'ko'): Promise<GitState> => request('GET', `/api/project/git?path=${encodeURIComponent(project)}&lang=${lang}${runId ? `&runId=${runId}` : ''}`),
+  commit: (body: { project: string; files: string[]; message: string; push: boolean; lang: 'en' | 'ko' }): Promise<{ ok: boolean; commit: { ok: boolean; output: string }; push?: { ok: boolean; output: string } }> => request('POST', '/api/project/commit', body),
   todo: (project: string): Promise<TodoPlan> => request('GET', `/api/project/todo?path=${encodeURIComponent(project)}`),
   todoAdd: (project: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'add', items, lang }),
   todoReplace: (project: string, goal: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'replace', goal, items, lang }),
@@ -170,3 +172,4 @@ export type TodoStatus = 'todo' | 'doing' | 'done';
 export interface TodoItem { id: string; title: string; detail?: string; request: string; phase?: string; status: TodoStatus; runs: number[]; evidence?: string }
 export interface TodoPlan { goal: string; items: TodoItem[]; updatedAt: string | null }
 export interface NewTodo { title: string; request: string; detail?: string; phase?: string; status?: TodoStatus; evidence?: string }
+export interface GitState { repo: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; files: { path: string; code: string; untracked: boolean; secret: boolean; harness: boolean }[]; language: 'en' | 'ko'; push: boolean; suggested: string; suggestedProblems: string[]; runFiles: string[] }

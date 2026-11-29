@@ -9,7 +9,7 @@ import type { RoleId, Runtime, UserQuestion } from '#core';
 import { planText, projectHistory, runRequest } from '#orchestrator';
 import { historyLookup } from './history.ts';
 import type { ReviewPolicy, RunConfig, RunEvent, RunResult } from '#orchestrator';
-import { initVault, syncApprovals, syncTeamNotes, vaultRoot, loadMemory, planRuntimes, withoutReviewRuntime, loadProject, newSuggestions, roleSettings, skillsByRole } from '#project';
+import { initVault, syncApprovals, syncTeamNotes, vaultRoot, loadMemory, planRuntimes, withoutReviewRuntime, loadProject, newSuggestions, roleSettings, skillsByRole , commitRules } from '#project';
 import { findRunNote, notesLookup, noteTextOf, skillUsage, vaultIndexText, writeRunNotes } from './vault-notes.ts';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { RunStore } from '#store';
@@ -201,7 +201,8 @@ export async function executeRun(options: ExecuteOptions): Promise<ExecuteOutcom
       access: settings.access,
       effort: settings.effort,
       models: settings.models,
-      roleNotes: settings.roleNotes,
+      // the commit rules go to the builder, who writes the message with its report
+      roleNotes: { ...settings.roleNotes, builder: [settings.roleNotes.builder ?? '', `Commit rules:\n${commitRules(config, language === 'ko' ? 'ko' : 'en').map(rule => `- ${rule}`).join('\n')}`].filter(Boolean).join('\n\n') },
       skills,
       verify,
       restorePointDir: path.join(dir, 'restore', String(runId)),
