@@ -142,3 +142,16 @@ The run took 3 attempts (redo 2) and did what the user had asked it not to do.
   - "변경된 파일" is folded with a count;
   - the question block says to answer in the composer instead of stopping.
 - Tests: 279 passing.
+
+## Round 62 — Setup docs run (MOYEOGO): the review earned its cost
+
+- The request: setup docs so another PC can run the project, plus a phone test checklist.
+- The first attempt passed `npm run check`, but the independent review found six real gaps:
+  - `google-services.json` must go to `android/app/`;
+  - `debug.keystore` is not in git, and a new signature cannot install over the old app;
+  - JDK 17, ANDROID_HOME and adb were missing;
+  - the Node minimum comes from the lockfile (22.13);
+  - `npm run android` does not re-apply app.json to a committed `android/`;
+  - the README had lost links nobody asked to remove.
+- One redo fixed all six.
+- Bug found: the warning for a detected verify command always said `npm test`, even when the harness ran `npm run check`. It now names the command that ran.

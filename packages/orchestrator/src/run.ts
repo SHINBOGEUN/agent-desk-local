@@ -584,7 +584,10 @@ function completeBuild(ctx: RunContext, report: BuilderReport, g2: GateResult, g
   const openIds = report.requirements.filter(entry => entry.status === 'unverified').map(entry => entry.id);
   const unverified = [...openIds.map(id => ctx.say(`Requirement ${id} was reported as unverified.`, `요구사항 ${id}은(는) 검증되지 않은 것으로 보고되었습니다.`)), ...report.unverified];
   if (g3.skipped) ctx.warnings.push(ctx.say('No automatic verification: no verify commands are configured.', '자동 검증이 없습니다: 검증 명령이 설정되어 있지 않습니다.'));
-  if (g3.data?.detected) ctx.warnings.push(ctx.say('No verify command is configured, so the harness ran the project\'s `npm test`. Add it to the verify commands in the settings to keep it.', '검증 명령이 설정되어 있지 않아 프로젝트의 `npm test`를 하네스가 실행했습니다. 계속 쓰려면 설정의 검증 명령에 넣으세요.'));
+  if (g3.data?.detected) {
+    const ran = ((g3.data.commands as string[] | undefined) ?? []).map(command => `\`${command}\``).join(', ') || '`npm test`';
+    ctx.warnings.push(ctx.say(`No verify command is configured, so the harness ran the project's ${ran}. Add it to the verify commands in the settings to keep it.`, `검증 명령이 설정되어 있지 않아 프로젝트의 ${ran}${objectParticle(ran.replace(/\`/g, ''))} 하네스가 실행했습니다. 계속 쓰려면 설정의 검증 명령에 넣으세요.`));
+  }
   const reviewExtra: Partial<RunResult> = review.kind === 'verdict' ? { review: review.report } : review.kind === 'skipped' ? { reviewSkipped: review.reason } : {};
   if (review.kind === 'verdict' && review.report.verdict === 'BLOCKED') {
     const why = review.report.blocking.map(finding => finding.reason).join('; ');
