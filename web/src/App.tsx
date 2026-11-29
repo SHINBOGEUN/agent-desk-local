@@ -885,7 +885,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
         </div>
       </section>
       {commitOpen ? <CommitDialog project={project} runId={selected?.id ?? null} busy={activeHere} onClose={() => setCommitOpen(false)} /> : null}
-      {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} /> : null}
+      {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} runStatus={id => thread.find(run => run.id === id)?.status ?? null} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} /> : null}
       {settingsFor ? <SettingsPanel project={project} runtimes={teamRuntimes} busy={activeHere} initialRole={settingsFor.role} initialSkill={settingsFor.skill} onClose={() => setSettingsFor(null)} onSaved={() => { api.project(project).then(setInfo).catch(() => undefined); }} /> : null}
     </div>
   );

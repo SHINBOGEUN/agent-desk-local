@@ -19,11 +19,13 @@ export function useTodo(project: string): { plan: TodoPlan | null; reload: () =>
   return { plan, reload };
 }
 
-export function TodoPanel({ project, busy, designFirst, onStart, onClose, onChanged }: {
+export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onClose, onChanged }: {
   project: string;
   /** A run is going: starting an item or designing would wait. */
   busy: boolean;
   designFirst?: boolean;
+  /** Status of a run by id, to say why an item is still in progress. */
+  runStatus?: (runId: number) => string | null;
   onStart: (item: TodoItem) => Promise<void>;
   onClose: () => void;
   onChanged: () => void;
@@ -129,6 +131,7 @@ export function TodoPanel({ project, busy, designFirst, onStart, onClose, onChan
                       <button className="todo-text plain" onClick={() => setOpen(open === item.id ? null : item.id)}>
                         <strong><span className="todo-id">{item.id}</span> {item.title}</strong>
                         {item.status === 'doing' ? <span className="badge tone-warning">{t('todoDoing')}{item.runs.length ? ` #${item.runs.at(-1)}` : ''}</span> : null}
+                        {item.status === 'doing' && item.runs.length && runStatus?.(item.runs.at(-1)!) && runStatus(item.runs.at(-1)!) !== 'running' ? <span className="todo-why">{t('todoDoingWhy', { id: item.runs.at(-1)!, status: t(`status_${runStatus(item.runs.at(-1)!)}` as 'status_completed') })}</span> : null}
                         {item.detail ? <span className="muted">{item.detail}</span> : null}
                       </button>
                       {item.status !== 'done' ? <button className="small" disabled={busy} onClick={() => { void start(item); }}>{t('todoStart')}</button> : <span />}
