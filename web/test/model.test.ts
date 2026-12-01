@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { benchSets, changePercent, minutesUntil, roleSummary, applyEvents, buildTimeline, emptyTimeline, formatDuration, formatTokens, gateLabel, gateSummary, statusTone, stepDurationMs } from '../src/model.ts';
-import { acceptImage, asList, readFrontmatter, benchSetOf, modeNeeds, projectList, projectName, sameProject, feedbackTargets, targetLocation, setFrontmatterValue } from '../src/model.ts';
+import { acceptImage, asList, readFrontmatter, benchSetOf, modeNeeds, projectList, projectName, sameProject, feedbackTargets, targetLocation, setFrontmatterValue, shortReason, nextActions } from '../src/model.ts';
 import type { StoredEvent } from '../src/model.ts';
 
 const at = (second: number) => `2026-11-16T09:00:${String(second).padStart(2, '0')}.000Z`;
@@ -231,4 +231,19 @@ test('3D layout fits linked notes in the unit sphere and projects near points la
   const far = project3D({ x: 0, y: 0, z: -1 }, 0, 0);
   assert.ok(near.scale > far.scale && near.depth > far.depth);
   assert.ok(Math.abs(project3D({ x: 1, y: 0, z: 0 }, Math.PI / 2, 0).x) < 1e-9);
+});
+
+test('shortReason keeps the first sentence and the location of a long review finding', () => {
+  const long = 'Review: R1·R3: 요청을 불러오는 중이거나 불러오지 못한 상태를 \'요청 없음\'으로 처리합니다. 그 결과 수동 완료가 가능해집니다. (App.tsx:820). Evidence: 조회가 실패하면 ...';
+  assert.deepEqual(shortReason(long), { text: '요청을 불러오는 중이거나 불러오지 못한 상태를 \'요청 없음\'으로 처리합니다', at: 'App.tsx:820' });
+  assert.equal(shortReason('검증 명령 `npm run check`: 종료 코드 1로 끝남.').text, '검증 명령 `npm run check`: 종료 코드 1로 끝남');
+  assert.ok(shortReason('가'.repeat(400)).text.length <= 140);
+});
+
+test('nextActions: what to do after a run, most urgent first', () => {
+  const base = { status: 'completed', changedFiles: ['App.tsx', 'supabase/migrations/2026_x.sql'], unverified: ['기기 확인'], resumable: false };
+  assert.deepEqual(nextActions(base).map(action => action.kind), ['db', 'unverified', 'commit']);
+  assert.deepEqual(nextActions({ ...base, status: 'failed', changedFiles: ['a.ts'], unverified: [] }).map(action => action.kind), ['revert']);
+  assert.deepEqual(nextActions({ ...base, status: 'needs_review', changedFiles: ['a.ts'], unverified: [], review: { blocking: [1], optional: [] } }).map(action => action.kind), ['review', 'commit']);
+  assert.deepEqual(nextActions({ status: 'completed', changedFiles: [], unverified: [], resumable: false }), []);
 });

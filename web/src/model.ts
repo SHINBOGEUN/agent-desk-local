@@ -381,3 +381,35 @@ export function followUpRequest(runId: number, items: readonly string[], lang: '
   const lines = items.map(item => `- ${item.replace(/\s+/g, ' ').trim()}`).join('\n');
   return lang === 'ko' ? `실행 #${runId}의 리뷰 제안 중 아래를 반영해줘.\n${lines}` : `Apply these review suggestions from run #${runId}:\n${lines}`;
 }
+
+/** A long harness or review reason, cut to its first sentence, with the file:line it points at. */
+export function shortReason(text: string, max = 140): { text: string; at: string | null } {
+  let body = text.replace(/\s+/g, ' ').trim();
+  const at = /\(([\w./@-]+\.\w+:\d+(?:-\d+)?)\)/.exec(body)?.[1] ?? null;
+  body = body.replace(/^Review:\s*/i, '').replace(/^(R\d+(?:[·,/]R\d+)*):\s*/, '').replace(/\s*Evidence:.*$/s, '').replace(/\s*\([\w./@-]+\.\w+:\d+(?:-\d+)?\)\.?\s*$/, '');
+  const sentence = /^(.{20,}?[.!?。])(\s|$)/.exec(body)?.[1] ?? body;
+  const cut = sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
+  return { text: cut.replace(/\.$/, ''), at };
+}
+
+export type NextAction =
+  | { kind: 'commit'; files: number }
+  | { kind: 'unverified'; items: string[] }
+  | { kind: 'db'; files: string[] }
+  | { kind: 'review'; blocking: number; optional: number }
+  | { kind: 'revert' }
+  | { kind: 'resume' };
+
+/** What the user should do after a run, most urgent first. Plain rules over the stored result; no model call. */
+export function nextActions(input: { status: string; changedFiles: readonly string[]; unverified: readonly string[]; review?: { blocking: readonly unknown[]; optional: readonly unknown[] } | undefined; resumable: boolean }): NextAction[] {
+  const actions: NextAction[] = [];
+  const { status } = input;
+  if (input.resumable) actions.push({ kind: 'resume' });
+  if (input.review && (input.review.blocking.length || (status === 'completed' && input.review.optional.length))) actions.push({ kind: 'review', blocking: input.review.blocking.length, optional: input.review.optional.length });
+  const db = input.changedFiles.filter(file => /(^|\/)(migrations?|supabase)\/.*\.sql$|\.sql$/i.test(file));
+  if (db.length) actions.push({ kind: 'db', files: db });
+  if (input.unverified.length) actions.push({ kind: 'unverified', items: [...input.unverified] });
+  if (input.changedFiles.length && (status === 'completed' || status === 'needs_review')) actions.push({ kind: 'commit', files: input.changedFiles.length });
+  if (input.changedFiles.length && status === 'failed') actions.push({ kind: 'revert' });
+  return actions;
+}

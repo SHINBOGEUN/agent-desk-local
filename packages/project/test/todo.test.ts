@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { addTodoItems, editTodo, finishTodoRun, linkTodoRun, loadTodo, replaceTodo, todoNoteText, todoPath } from '#project';
+import { addTodoItems, editTodo, finishTodoRun, linkTodoRun, loadTodo, noteRunInTodo, replaceTodo, todoNoteText, todoPath } from '#project';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'todo-'));
 
@@ -70,4 +70,16 @@ test('memo: the user edits it; a finished run adds what it could not verify, onc
   assert.match(todoNoteText(loadTodo(project), 'ko').text, /- \[\/\] T1 Settlement\n  > 폰에서 두 계정으로 확인\n  >\n  > #68 확인 못 함:/);
   editTodo(project, { id: 'T1', note: '' });
   assert.equal(loadTodo(project).items[0]!.note, undefined);
+});
+
+test('a run\'s unchecked items go to its item\'s memo, or to a new item when the run had none', () => {
+  const project = tmp();
+  addTodoItems(project, [{ title: 'A', request: 'do A' }]);
+  linkTodoRun(project, 'T1', 5);
+  noteRunInTodo(project, 5, ['폰 확인'], 'ko');
+  assert.match(loadTodo(project).items[0]!.note ?? '', /#5 확인 못 함:\n- 폰 확인/);
+  const plan = noteRunInTodo(project, 9, ['원격 적용'], 'ko');
+  assert.deepEqual(plan.items.map(item => item.title), ['A', '#9 남은 확인']);
+  assert.deepEqual(plan.items[1]!.runs, [9]);
+  assert.match(plan.items[1]!.note ?? '', /- 원격 적용/);
 });

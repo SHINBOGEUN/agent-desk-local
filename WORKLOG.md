@@ -205,3 +205,33 @@ The user wanted the harness to commit and push, with rules for messages: Korean 
 - Round 61 told the builder to leave out "files that were already uncommitted before you started".
 - In the T8 run the builder edited docs/DECISIONS.md, which already had uncommitted changes, and left it out of changedFiles. G2 sent it back for one needless redo.
 - The rule now says: list every file you touched in this task, even one that already had uncommitted changes (the harness compares contents, not git status); leave out only .agent-desk/ and files you did not touch.
+
+## Round 66 — The user can drive alone: next actions, plan warnings, a guide, a readable result
+
+The user wanted to stop relying on the chat to read results and decide next steps, and found results hard to take in ("구구절절 다 설명하는 느낌 말고").
+
+**Next actions** (`nextActions` in model.ts; plain rules, no model call)
+- A "다음 행동" bar under the outcome, most urgent first:
+  - resume;
+  - review findings or suggestions (opens the 계획·리뷰 tab);
+  - a DB change note (any .sql or migrations/ file: check locally before applying remotely);
+  - "확인 못 한 것 N개 할 일에 남기기";
+  - commit (opens the commit dialog);
+  - revert preview for a failed run with changes.
+- Keeping unchecked items: the new todo op `run-note` (`noteRunInTodo`) adds them to the memo of the item the run belongs to, or creates "#<run> 남은 확인" with them.
+
+**Plan warnings** (`planWarnings` in service)
+- Plain rules: the file list is open ("조사 후 확정", empty, TBD); DB or server files are included; the scope is large (more than 5 requirements or more than 8 steps).
+- They come first in the plan question as ⚠ lines. The question block shows them as a warning box, and the plan below scrolls.
+
+**Readable build result** (`BuildResult`)
+- 한 일: clamped to 3 lines, with 더 보기.
+- 요구사항: a checklist with ✓ / ? / ✕ icons and a done count; one line each, and a click shows the evidence.
+- 확인 못 한 것: the first sentence of each, 3 at most, then 더 보기. The per-requirement "Requirement R4 was reported as unverified" lines are dropped (the checklist shows them).
+- Folded: "재작업 n회 · 지적 m건" (the first sentence of each finding with its file:line, via `shortReason`) and "세부 정보" (files, commands, restore point).
+- Warnings: one small line.
+
+**Help**
+- A "도움말" button in the top bar opens a short guide by task (ko/en): starting, design and to-dos, asking, reading results, commit and revert, trouble.
+
+**Tests**: 289 passing (`shortReason`, `nextActions`, `planWarnings`, `noteRunInTodo`).

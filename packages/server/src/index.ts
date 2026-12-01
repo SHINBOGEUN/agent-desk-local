@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems } from '#project';
 import type { NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { applyTeamDraft, runTeamDraft, runDesign, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
@@ -439,6 +439,7 @@ export function createServer(options: ServerOptions): LocalServer {
       try {
         if (body.op === 'add') plan = addTodoItems(project, entries(body.items));
         else if (body.op === 'replace') plan = replaceTodo(project, typeof body.goal === 'string' ? body.goal : '', entries(body.items));
+        else if (body.op === 'run-note' && Number.isInteger(body.runId)) plan = noteRunInTodo(project, body.runId as number, Array.isArray(body.lines) ? body.lines.filter((line): line is string => typeof line === 'string') : [], lang);
         else if (body.op === 'edit' && typeof body.id === 'string') plan = editTodo(project, { id: body.id, ...(typeof body.status === 'string' ? { status: body.status as TodoStatus } : {}), ...(typeof body.title === 'string' ? { title: body.title } : {}), ...(typeof body.detail === 'string' ? { detail: body.detail } : {}), ...(typeof body.request === 'string' ? { request: body.request } : {}), ...(typeof body.phase === 'string' ? { phase: body.phase } : {}), ...(typeof body.note === 'string' ? { note: body.note } : {}), ...(body.remove === true ? { remove: true } : {}) });
         else throw new HttpError(400, 'op must be add, replace or edit (with id)');
       } catch (error) {

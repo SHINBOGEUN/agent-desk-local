@@ -153,14 +153,34 @@ export function finishTodoRun(project: string, runId: number, status: string, un
   const item = plan.items.find(entry => entry.runs.includes(runId) && entry.status === 'doing');
   if (!item) return null;
   if (status === 'completed') item.status = 'done';
-  const open = unverified.map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 5);
-  if (open.length && !(item.note ?? '').includes(`#${runId} `)) {
-    const block = `#${runId} ${lang === 'ko' ? '확인 못 함' : 'not verified'}:\n${open.map(line => `- ${line.slice(0, 300)}`).join('\n')}`;
-    item.note = clean(item.note ? `${item.note}\n\n${block}` : block, NOTE_MAX);
-  }
-  if (status !== 'completed' && !open.length) return null;
+  const open = appendRunNote(item, runId, unverified, lang);
+  if (status !== 'completed' && !open) return null;
   saveTodo(project, plan);
   return item;
+}
+
+/** Adds "#<run> 확인 못 함:" with up to 5 lines to an item's memo, once per run. True when something was added. */
+function appendRunNote(item: TodoItem, runId: number, lines: readonly string[], lang: 'en' | 'ko'): boolean {
+  const open = lines.map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 5);
+  if (!open.length || (item.note ?? '').includes(`#${runId} `)) return false;
+  const block = `#${runId} ${lang === 'ko' ? '확인 못 함' : 'not verified'}:\n${open.map(line => `- ${line.slice(0, 300)}`).join('\n')}`;
+  item.note = clean(item.note ? `${item.note}\n\n${block}` : block, NOTE_MAX);
+  return true;
+}
+
+/** "Keep what this run left unchecked": into the memo of the item the run belongs to, or a new item for it. */
+export function noteRunInTodo(project: string, runId: number, lines: readonly string[], lang: 'en' | 'ko'): TodoPlan {
+  const plan = loadTodo(project);
+  let item = plan.items.find(entry => entry.runs.includes(runId));
+  if (!item) {
+    const created = toItem({ title: lang === 'ko' ? `#${runId} 남은 확인` : `#${runId} left to check`, request: lang === 'ko' ? `실행 #${runId}에서 확인하지 못한 것을 확인해줘` : `Check what run #${runId} could not verify` }, nextId(plan.items)());
+    if (!created) return plan;
+    created.runs = [runId];
+    plan.items.push(created);
+    item = created;
+  }
+  appendRunNote(item, runId, lines, lang);
+  return saveTodo(project, plan);
 }
 
 /** The vault copy: the plan as Markdown checkboxes grouped by phase. */

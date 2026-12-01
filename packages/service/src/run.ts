@@ -213,7 +213,7 @@ export async function executeRun(options: ExecuteOptions): Promise<ExecuteOutcom
       readHistory: query => historyLookup(store, project, query),
       ...(vaultReady ? { readNotes: query => notesLookup(vault, query), noteText: (rel: string) => noteTextOf(vault, rel) } : {}),
       ...(vaultIndex ? { vaultIndex } : {}),
-      ...(ask ? { askUser: ask, confirmPlan: async plan => planAnswer(await ask(language === 'ko' ? { question: `계획:\n${planText(plan, 'ko')}\n\n이 계획으로 구현을 시작할까요? 조건이 있으면 입력창에 적어 보내세요.`, options: ['진행', '중지'] } : { question: `Plan:\n${planText(plan)}\n\nStart building with this plan? Type any conditions in the box below.`, options: ['proceed', 'stop'] })) } : {}),
+      ...(ask ? { askUser: ask, confirmPlan: async (plan, requirements) => { const warn = planWarnings(plan, requirements.length, language === 'ko' ? 'ko' : 'en').map(line => `⚠ ${line}`).join('\n'); return planAnswer(await ask(language === 'ko' ? { question: `${warn ? `${warn}\n\n` : ''}계획:\n${planText(plan, 'ko')}\n\n이 계획으로 구현을 시작할까요? 조건이 있으면 입력창에 적어 보내세요.`, options: ['진행', '중지'] } : { question: `${warn ? `${warn}\n\n` : ''}Plan:\n${planText(plan)}\n\nStart building with this plan? Type any conditions in the box below.`, options: ['proceed', 'stop'] })); } } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(previousBrief ? { previousBrief } : {}),
       ...(ignore.length ? { ignore } : {}),
@@ -316,4 +316,16 @@ export function planAnswer(answer: string): { proceed: boolean; note?: string } 
   if (['stop', '중지', '멈춰', '그만'].includes(plain)) return { proceed: false };
   if (!plain || ['proceed', 'yes', 'ok', 'go', '진행', '예', '네', '응', '좋아', '진행해'].includes(plain)) return { proceed: true };
   return { proceed: true, note: text };
+}
+
+/** Things to check in a plan before saying yes, by plain rules: an open file list, database or server files, a large scope. */
+export function planWarnings(plan: { files: readonly string[]; steps: readonly string[] }, requirementCount: number, lang: 'en' | 'ko'): string[] {
+  const ko = lang === 'ko';
+  const warnings: string[] = [];
+  const vague = !plan.files.length || plan.files.some(file => /조사 후|확정|미정|TBD|after (the )?investigat|to be decided|\.\.\./i.test(file));
+  if (vague) warnings.push(ko ? '바뀔 파일이 정해지지 않았습니다. 범위를 조건으로 적어 보내면 그 안에서만 작업합니다.' : 'The files to change are not settled. Send the scope as a condition to keep the work inside it.');
+  const risky = plan.files.filter(file => /(^|\/)(migrations?|supabase|server|api|db)(\/|$)|\.sql$|서버|마이그레이션|DB/i.test(file));
+  if (risky.length) warnings.push(ko ? `DB·서버 파일이 포함됩니다(${risky.slice(0, 3).join(', ')}). 원치 않으면 조건으로 빼 주세요.` : `Database or server files are included (${risky.slice(0, 3).join(', ')}). Exclude them with a condition if you do not want that.`);
+  if (requirementCount > 5 || plan.steps.length > 8) warnings.push(ko ? `큰 작업입니다(요구사항 ${requirementCount}개, 단계 ${plan.steps.length}개). 나눠서 요청하는 편이 리뷰와 되돌리기가 쉽습니다.` : `A large change (${requirementCount} requirements, ${plan.steps.length} steps). Smaller requests are easier to review and revert.`);
+  return warnings;
 }

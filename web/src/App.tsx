@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
 import { api, followRun } from './api.ts';
 import type { ActiveRun, FolderListing, NextStep, Pending, ProjectInfo, RunDetail, RunReport, RunRow, TodoItem, UsageInfo } from './api.ts';
-import { acceptImage, applyEvents, benchSets, isBenchWorkspace, changePercent, emptyTimeline, feedbackTargets, followUpRequest, formatTokens, gateSummary, minutesUntil, modeNeeds, projectList, projectName, roleSummary, RUNTIME_MODES, sameProject, statusTone, stepDurationMs, targetLocation } from './model.ts';
-import type { BenchSet, BenchSummary, GateResult, ProjectEntry, RuntimeMode, Timeline } from './model.ts';
+import { acceptImage, applyEvents, benchSets, isBenchWorkspace, changePercent, emptyTimeline, feedbackTargets, followUpRequest, formatTokens, gateSummary, minutesUntil, modeNeeds, projectList, projectName, roleSummary, RUNTIME_MODES, sameProject, statusTone, stepDurationMs, targetLocation, shortReason, nextActions } from './model.ts';
+import type { BenchSet, BenchSummary, GateResult, NextAction, ProjectEntry, RuntimeMode, Timeline } from './model.ts';
 import { detectLanguage, durationText, I18nContext, remainingText, serverLines, setActiveLang, translate, useI18n } from './i18n.ts';
 import type { I18n, Key, Lang } from './i18n.ts';
 import { SettingsPanel } from './settings.tsx';
@@ -13,6 +13,7 @@ import { StartCard, SURVEY_KEY } from './start.tsx';
 import { CloneDialog } from './clone.tsx';
 import { TodoPanel, useTodo } from './todo.tsx';
 import { CommitDialog } from './commit.tsx';
+import { HelpPanel } from './help.tsx';
 
 /** Set when a project was just imported with "survey right after": the run view starts the survey once. */
 const AUTO_SURVEY_KEY = (project: string): string => `agent-desk.autoSurvey:${project}`;
@@ -189,6 +190,101 @@ function Investigation({ answer, research, onDraft, onAddTodo }: { answer: NonNu
   );
 }
 
+/** What a run left unchecked, without the per-requirement lines the checklist already shows. */
+function leftToCheck(report: RunReport): string[] {
+  const own = report.builder?.unverified ?? [];
+  return [...own, ...(report.unverified ?? []).filter(line => !/^(Requirement|요구사항) R\d+/.test(line) && !own.includes(line))];
+}
+
+/** A list that shows the first lines and folds the rest; each line cut to its first sentence. */
+function ShortList({ title, items, max = 3 }: { title: string; items: readonly string[]; max?: number }) {
+  const { t } = useI18n();
+  const [all, setAll] = useState(false);
+  if (!items.length) return null;
+  const shown = all ? items : items.slice(0, max);
+  return (
+    <div className="section"><div className="label">{title} <span className="count">{items.length}</span></div>
+      <ul className="short-list">{shown.map((item, index) => { const short = shortReason(item, 160); return <li key={index} title={item}>{short.text}{short.at ? <span className="loc">{short.at}</span> : null}</li>; })}</ul>
+      {items.length > max ? <button className="link" onClick={() => setAll(value => !value)}>{all ? t('showLess') : t('moreCount', { n: items.length - max })}</button> : null}
+    </div>
+  );
+}
+
+/** A build result at a glance: what was done, the requirements as a checklist, what is left; the history and details folded. */
+function BuildResult({ report, builder }: { report: RunReport; builder: NonNullable<RunReport['builder']> }) {
+  const { t } = useI18n();
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const [openReq, setOpenReq] = useState<string | null>(null);
+  const icon = (status: string): string => (status === 'done' ? '✓' : status === 'not_done' ? '✕' : '?');
+  const tone = (status: string): string => (status === 'done' ? 'ok' : status === 'not_done' ? 'bad' : 'open');
+  const reasons = (report.attempts ?? []).flatMap(entry => entry.sentBackFor);
+  const longSummary = builder.summary.length > 220;
+  return (
+    <>
+      <div className="section"><div className="label">{t('summaryTitle')}</div>
+        <p className={`prose${longSummary && !summaryOpen ? ' clamp-3' : ''}`}>{builder.summary}</p>
+        {longSummary ? <button className="link" onClick={() => setSummaryOpen(value => !value)}>{summaryOpen ? t('showLess') : t('showMore')}</button> : null}
+      </div>
+      {builder.requirements.length ? (
+        <div className="section"><div className="label">{t('requirementsTitle')} <span className="count">{builder.requirements.filter(req => req.status === 'done').length}/{builder.requirements.length}</span></div>
+          <ul className="req-list">{builder.requirements.map(req => {
+            const text = report.requirements?.find(item => item.id === req.id)?.text ?? req.id;
+            const open = openReq === req.id;
+            return (
+              <li key={req.id} className={`req-${tone(req.status)}`}>
+                <button className="plain req-row" onClick={() => setOpenReq(open ? null : req.id)} aria-expanded={open}>
+                  <span className="req-icon" aria-label={req.status}>{icon(req.status)}</span>
+                  <span className={open ? '' : 'clamp-1'}>{text}</span>
+                </button>
+                {open && req.evidence ? <p className="req-evidence">{req.evidence}</p> : null}
+              </li>
+            );
+          })}</ul>
+        </div>
+      ) : null}
+      <ShortList title={t('unverifiedTitle')} items={leftToCheck(report)} />
+      {reasons.length ? (
+        <details className="section fold">
+          <summary>{t('redoFold', { n: report.redo ?? reasons.length, m: reasons.length })}</summary>
+          <ol className="redo-list">{(report.attempts ?? []).map(entry => (
+            <li key={entry.attempt}>
+              <span className="muted small">{t('attemptN', { n: entry.attempt })}</span>
+              {entry.sentBackFor.length ? <ul>{entry.sentBackFor.map((reason, index) => { const short = shortReason(reason); return <li key={index} title={reason}>{short.text}{short.at ? <span className="loc">{short.at}</span> : null}</li>; })}</ul> : <span className="muted small"> {t('attemptAccepted')}</span>}
+            </li>
+          ))}</ol>
+        </details>
+      ) : null}
+      <details className="section fold">
+        <summary>{t('detailsFold', { files: builder.changedFiles.length, commands: builder.commandsRun.length })}</summary>
+        {builder.changedFiles.length ? <ul className="mono small">{builder.changedFiles.map(file => <li key={file}>{file}</li>)}</ul> : <p className="muted small">{t('noChangedFiles')}</p>}
+        {builder.commandsRun.length ? <ul className="mono small">{builder.commandsRun.map((entry, index) => <li key={index}>{entry.command} <span className={`badge tone-${entry.exitCode === 0 ? 'success' : 'danger'}`}>{entry.exitCode}</span></li>)}</ul> : null}
+        {report.restorePoint ? <p className="muted small">{t('restorePoint', { files: report.restorePoint.files })}</p> : null}
+      </details>
+      {report.warnings?.length ? <p className="result-warn">{report.warnings.join(' ')}</p> : null}
+    </>
+  );
+}
+
+/** What to do now, from plain rules over the result (no model call). */
+function NextActionsBar({ actions, onCommit, onReview, onResume, onRevert, onKeep }: { actions: NextAction[]; onCommit: () => void; onReview: () => void; onResume: () => void; onRevert: () => void; onKeep: (items: string[]) => Promise<void> }) {
+  const { t } = useI18n();
+  const [kept, setKept] = useState(false);
+  if (!actions.length) return null;
+  return (
+    <div className="next-actions-bar">
+      <span className="label">{t('nextActionsTitle')}</span>
+      {actions.map(action => {
+        if (action.kind === 'commit') return <button key="commit" className="small primary" onClick={onCommit}>{t('naCommit', { n: action.files })}</button>;
+        if (action.kind === 'review') return <button key="review" className="small" onClick={onReview}>{action.blocking ? t('naReviewBlocking', { n: action.blocking }) : t('naReviewOptional', { n: action.optional })}</button>;
+        if (action.kind === 'resume') return <button key="resume" className="small" onClick={onResume}>{t('resumeRun')}</button>;
+        if (action.kind === 'revert') return <button key="revert" className="small ghost danger" onClick={onRevert}>{t('naRevert')}</button>;
+        if (action.kind === 'unverified') return <button key="unverified" className="small" disabled={kept} onClick={() => { void onKeep(action.items).then(() => setKept(true)); }}>{kept ? t('naKept') : t('naKeep', { n: action.items.length })}</button>;
+        return <span key="db" className="na-note" title={action.files.join(', ')}>{t('naDb')}</span>;
+      })}
+    </div>
+  );
+}
+
 function ReportCard({ report, workflow, onFollowUp, onDraft, onAddTodo }: { report: RunReport | null; workflow: string | null; onFollowUp?: ((items: string[]) => void) | undefined; onDraft?: ((text: string) => void) | undefined; onAddTodo?: ((step: NextStep) => Promise<void>) | undefined }) {
   const { t } = useI18n();
   if (!report) return <p className="msg-meta">{t('reportMissing')}</p>;
@@ -199,31 +295,12 @@ function ReportCard({ report, workflow, onFollowUp, onDraft, onAddTodo }: { repo
     <div className="report" data-workflow={workflow ?? undefined}>
       {answer && (answer.headline || report.research?.length) ? <Investigation answer={answer} research={report.research ?? []} onDraft={onDraft} onAddTodo={onAddTodo} />
         : answer ? <div className="section"><div className="label">{t('answerTitle')}</div><p className="prose">{answer.answer}</p><List title={t('sources')} items={answer.sources} /></div> : null}
-      {builder ? (
+      {builder ? <BuildResult report={report} builder={builder} /> : (
         <>
-          {report.attempts && report.attempts.length > 1 ? (
-            <div className="section"><div className="label">{t('attemptsTitle')}</div>
-              <ol className="attempts">{report.attempts.map(entry => (
-                <li key={entry.attempt}>
-                  <p className="prose">{entry.summary}</p>
-                  {entry.sentBackFor.length ? <ul className="sent-back">{entry.sentBackFor.map((reason, index) => <li key={index}>{t('sentBack')}: {reason}</li>)}</ul> : null}
-                </li>
-              ))}</ol>
-            </div>
-          ) : <div className="section"><div className="label">{t('summaryTitle')}</div><p className="prose">{builder.summary}</p></div>}
-          {builder.changedFiles.length
-            ? <details className="section"><summary>{t('changedFiles')} ({builder.changedFiles.length})</summary><ul className="mono small">{builder.changedFiles.map(file => <li key={file}>{file}</li>)}</ul></details>
-            : <div className="section"><div className="label">{t('changedFiles')}</div><p className="muted">{t('noChangedFiles')}</p></div>}
-          {builder.commandsRun.length ? <div className="section"><div className="label">{t('commandsRun')}</div><ul className="mono">{builder.commandsRun.map((entry, index) => <li key={index}>{entry.command} <span className={`badge tone-${entry.exitCode === 0 ? 'success' : 'danger'}`}>{t('exitCode', { code: entry.exitCode })}</span></li>)}</ul></div> : null}
-          {builder.requirements.length ? <div className="section"><div className="label">{t('requirementsTitle')}</div><ul>{builder.requirements.map(req => {
-            const text = report.requirements?.find(item => item.id === req.id)?.text;
-            return <li key={req.id}><strong>{req.id}</strong> <span className={`badge tone-${requirementTone(req.status)}`}>{known(req.status) ? t(`req_${req.status}` as 'req_done') : req.status}</span> {text ?? ''}<div className="muted">{req.evidence}</div></li>;
-          })}</ul></div> : null}
+          <ShortList title={t('unverifiedTitle')} items={report.unverified ?? []} />
+          {report.warnings?.length ? <p className="result-warn">{report.warnings.join(' ')}</p> : null}
         </>
-      ) : null}
-      <List title={t('unverifiedTitle')} items={report.unverified ?? []} />
-      <List title={t('warningsTitle')} items={report.warnings ?? []} />
-      <p className="muted">{report.redo ? t('redoCount', { n: report.redo }) : ''}{report.restorePoint ? ` ${t('restorePoint', { files: report.restorePoint.files })}` : ''}</p>
+      )}
     </div>
   );
 }
@@ -433,6 +510,12 @@ function UsageInline() {
   );
 }
 
+function HelpButton() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return <>{<button className="ghost small" onClick={() => setOpen(true)}>{t('helpButton')}</button>}{open ? <HelpPanel onClose={() => setOpen(false)} /> : null}</>;
+}
+
 function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onForget, onForgetBench, opening, tab, onTab }: {
   projects: ProjectEntry[]; current: string; activeRunId: number | null; onSelect: (path: string) => void; onOpen: () => void; onClone: () => void;
   onForget: (project: ProjectEntry) => Promise<void>; onForgetBench: () => Promise<void>; opening: boolean; tab: Tab; onTab: (tab: Tab) => void;
@@ -478,6 +561,7 @@ function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onF
         {tabs.map(([id, key]) => <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => onTab(id)}>{t(key)}</button>)}
       </nav>
       <div className="topbar-side">
+        <HelpButton />
         <UsageInline />
         <span className="lang" role="group" aria-label={t('language')}>
           <button className={lang === 'ko' ? 'on' : ''} onClick={() => setLang('ko')}>한국어</button>
@@ -515,10 +599,11 @@ function useRunFollow(run: RunRow | null, onDone?: () => void): RunData {
 }
 
 /** The selected run: what was asked, the agent scene or role timeline, and the result with its follow-up actions. */
-function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTarget, onFollowUp, onDraft, onAddTodo }: {
+function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTarget, onFollowUp, onDraft, onAddTodo, onCommit, onKeepUnverified }: {
   run: RunRow; data: RunData; live: boolean; canResume: boolean; onResume: (run: RunRow) => void;
   projectSkills: string[]; onOpenTarget: (target: string) => void; onFollowUp: (runId: number, items: string[]) => void;
   onDraft: (text: string) => void; onAddTodo: (step: NextStep) => Promise<void>;
+  onCommit: () => void; onKeepUnverified: (runId: number, items: string[]) => Promise<void>;
 }) {
   const { t, lang } = useI18n();
   const { detail, timeline, pending } = data;
@@ -538,6 +623,11 @@ function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTa
   const summary = gateSummary(timeline);
   const report = detail?.report ?? null;
   const hasExtras = !!(report && (report.plan || report.review || report.reviewSkipped));
+  const actions = !running && report ? nextActions({
+    status, resumable: resumable && canResume, review: report.review,
+    changedFiles: report.builder?.changedFiles ?? [],
+    unverified: leftToCheck(report),
+  }) : [];
   // while running only the steps exist; afterwards the result opens first
   const shownTab = running ? 'steps' : tab ?? 'result';
   const longRequest = run.request.length > 160 || run.request.split('\n').length > 3;
@@ -600,10 +690,10 @@ function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTa
               return <span key={entry.gate} title={gateName.help(entry.gate)} className={`badge tone-${entry.failed ? 'danger' : skippedOnly ? 'neutral' : 'success'}`}>{gateName.name(entry.gate)} {entry.failed ? t('gateFailedTimes', { n: entry.failed }) : skippedOnly ? t('gateSkipped') : t('gateOk')}</span>;
             })}</div> : null}
             <div className="outcome-actions">
-              {resumable && canResume ? <button className="ghost" onClick={() => onResume(run)}>{t('resumeRun')}</button> : null}
               {status === 'needs_review' || status === 'failed' ? <><button className="ghost" onClick={() => { void revert(false); }}>{t('previewRevert')}</button><button className="ghost" onClick={() => { void revert(true); }}>{t('applyRevert')}</button></> : null}
             </div>
           </div>
+          <NextActionsBar actions={actions} onCommit={onCommit} onReview={() => setTab('review')} onResume={() => onResume(run)} onRevert={() => { void revert(false); }} onKeep={items => onKeepUnverified(run.id, items)} />
           {revertNote ? <p className="msg-meta">{revertNote}</p> : null}
         </div>
       ) : null}
@@ -662,7 +752,15 @@ function QuestionBlock({ pending }: { pending: Pending }) {
   return (
     <div className="question" role="status">
       <strong>{t('needsAnswer')}</strong>
-      <p>{pending.question}</p>
+      {(() => {
+        const lines = pending.question.split('\n');
+        const warns = lines.filter(line => line.startsWith('⚠ ')).map(line => line.slice(2));
+        const rest = lines.filter(line => !line.startsWith('⚠ ')).join('\n').trim();
+        return <>
+          {warns.length ? <ul className="plan-warns">{warns.map((line, index) => <li key={index}>{line}</li>)}</ul> : null}
+          <p className="question-text">{rest}</p>
+        </>;
+      })()}
       {pending.options?.length ? <div className="row">{pending.options.map(option => <button key={option} className="option" onClick={() => { void send(option); }}>{option}</button>)}</div> : null}
       <p className="muted small">{pending.options?.length ? t('answerHintOptions') : t('answerHint')}</p>
       {error ? <p className="error">{error}</p> : null}
@@ -815,7 +913,8 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
       <div className="run-side">
         {showStart || !thread.length ? <StartCard project={project} busy={active !== null} onDraft={draft} onSurvey={survey} onDesign={() => setTodoOpen({ design: true })} onClose={thread.length ? () => setShowStart(false) : undefined} />
           : selected ? <RunPane key={selected.id} run={selected} data={selectedData} live={selected.id === activeRow?.id} canResume={active === null} onResume={run => { void resume(run); }}
-          projectSkills={info?.skills.map(skill => skill.id) ?? []} onOpenTarget={openTarget} onFollowUp={followUp} onDraft={draft} onAddTodo={addTodo} />
+          projectSkills={info?.skills.map(skill => skill.id) ?? []} onOpenTarget={openTarget} onFollowUp={followUp} onDraft={draft} onAddTodo={addTodo}
+          onCommit={() => setCommitOpen(true)} onKeepUnverified={async (runId, items) => { await api.todoRunNote(project, runId, items, lang); reloadTodo(); }} />
           : null}
       </div>
       <section className="chat" aria-label={t('chatTitle')}>
