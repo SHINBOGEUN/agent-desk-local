@@ -125,3 +125,21 @@ export function pushBranch(project: string): GitStepResult {
     return { ok: false, output: `${failure.stdout ?? ''}${failure.stderr ?? ''}`.trim() || failure.message || 'git push failed' };
   }
 }
+
+/** When the last commit was made (ISO), or null in a repository without commits. */
+export function lastCommitTime(project: string): string | null {
+  try { return git(project, ['log', '-1', '--format=%cI']).trim() || null; } catch { return null; }
+}
+
+/** A short summary of what would be committed: the diff stat of tracked files and the names of new ones. */
+export function diffStat(project: string, files: readonly string[]): string {
+  const chosen = [...new Set(files)].filter(file => !isSecretPath(file));
+  if (!chosen.length) return '';
+  const info = gitInfo(project);
+  const untracked = new Set(info.files.filter(file => file.untracked).map(file => file.path));
+  const tracked = chosen.filter(file => !untracked.has(file));
+  let stat = '';
+  try { if (tracked.length) stat = git(project, ['diff', '--stat=120', 'HEAD', '--', ...tracked]).trim(); } catch { stat = tracked.join('\n'); }
+  const added = chosen.filter(file => untracked.has(file)).map(file => ` ${file} (new)`);
+  return [stat, ...added].filter(Boolean).join('\n').slice(0, 6000);
+}

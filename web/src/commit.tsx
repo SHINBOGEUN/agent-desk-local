@@ -15,6 +15,7 @@ export function CommitDialog({ project, runId, busy, onClose }: { project: strin
   const [push, setPush] = useState(true);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
   const [done, setDone] = useState<{ commit: string; push?: { ok: boolean; output: string } } | null>(null);
 
   const load = (): void => {
@@ -43,6 +44,14 @@ export function CommitDialog({ project, runId, busy, onClose }: { project: strin
     } catch (caught) {
       setError(caught instanceof ApiError && caught.details.length ? caught.details : [errorText(caught)]);
     } finally { setWorking(false); }
+  };
+
+  const suggest = async (): Promise<void> => {
+    setSuggesting(true); setError([]);
+    try {
+      const reply = await api.commitSuggest(project, chosen, lang);
+      if (reply.ok && reply.message) setMessage(reply.message); else setError([reply.error ?? t('commitSuggestFailed')]);
+    } catch (caught) { setError(caught instanceof ApiError && caught.details.length ? caught.details : [errorText(caught)]); } finally { setSuggesting(false); }
   };
 
   const row = (file: GitState['files'][number], disabled = false) => (
@@ -83,7 +92,7 @@ export function CommitDialog({ project, runId, busy, onClose }: { project: strin
                 {groups.secrets.length ? <><p className="editor-note warn">{t('commitSecrets')}</p><ul className="commit-files">{groups.secrets.map(file => row(file, true))}</ul></> : null}
               </div>
               <div>
-                <div className="label">{t('commitMessage')}</div>
+                <div className="label">{t('commitMessage')}<button className="ghost small push" disabled={busy || suggesting || !chosen.length} onClick={() => { void suggest(); }}>{suggesting ? t('commitSuggesting') : t('commitSuggest')}</button></div>
                 <textarea rows={5} value={message} onChange={event => setMessage(event.target.value)} placeholder={t('commitMessagePlaceholder')} />
                 {state.suggested ? <p className="muted small">{t('commitSuggested')}</p> : null}
                 {state.suggestedProblems.length ? <p className="editor-note warn">{state.suggestedProblems.join(' ')}</p> : null}

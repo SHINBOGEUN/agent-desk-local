@@ -121,6 +121,7 @@ export const api = {
   cloneProject: (body: { url: string; parent: string; name?: string; branch?: string; install: boolean }): Promise<CloneReply> => request('POST', '/api/project/clone', body),
   git: (project: string, runId: number | null, lang: 'en' | 'ko'): Promise<GitState> => request('GET', `/api/project/git?path=${encodeURIComponent(project)}&lang=${lang}${runId ? `&runId=${runId}` : ''}`),
   commit: (body: { project: string; files: string[]; message: string; push: boolean; lang: 'en' | 'ko' }): Promise<{ ok: boolean; commit: { ok: boolean; output: string }; push?: { ok: boolean; output: string } }> => request('POST', '/api/project/commit', body),
+  commitSuggest: (project: string, files: string[], lang: 'en' | 'ko'): Promise<{ ok: boolean; message?: string; source?: 'run' | 'model'; error?: string }> => request('POST', '/api/project/commit/suggest', { project, files, lang }),
   todo: (project: string): Promise<TodoPlan> => request('GET', `/api/project/todo?path=${encodeURIComponent(project)}`),
   todoAdd: (project: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'add', items, lang }),
   todoReplace: (project: string, goal: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'replace', goal, items, lang }),

@@ -58,3 +58,16 @@ test('gitInfo lists changes; commitFiles commits only the chosen files, never se
   assert.equal(gitInfo(fs.mkdtempSync(path.join(os.tmpdir(), 'nogit-'))).repo, false);
   assert.equal(pushBranch(dir).ok, false);
 });
+
+test('diffStat summarises tracked changes and names new files; lastCommitTime reads the last commit', async () => {
+  const { diffStat, lastCommitTime } = await import('#project');
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'a\nb\n');
+  fs.writeFileSync(path.join(dir, 'new.md'), 'x');
+  fs.writeFileSync(path.join(dir, '.env'), 'K=1');
+  const stat = diffStat(dir, ['a.txt', 'new.md', '.env']);
+  assert.match(stat, /a\.txt \| 1 \+/);
+  assert.match(stat, / new\.md \(new\)/);
+  assert.doesNotMatch(stat, /\.env/);
+  assert.match(lastCommitTime(dir) ?? '', /^\d{4}-\d{2}-\d{2}T/);
+});

@@ -730,3 +730,4 @@ details.fold > summary { cursor: pointer; font-size: 12px; color: var(--muted); 
 .help-body { gap: 18px; }
 .help-section h3 { margin: 0 0 6px; font-size: 14px; }
 .help-section ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; line-height: 1.6; }
+.commit-dialog .label { display: flex; align-items: center; gap: 8px; }

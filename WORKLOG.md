@@ -246,3 +246,13 @@ The user wanted to stop relying on the chat to read results and decide next step
   - LEAD: a request to commit, push or write a commit message is "answer": write the message to the rules and point to the Commit button (the harness never runs git commit or push), reading no more than `git status` and `git diff --stat`;
   - the help says the same.
 - Also seen: MOYEOGO has no `.agent-desk/config.json`, so no verify command is set (the harness falls back to `npm run check`).
+
+## Round 68 — "메시지 제안" in the commit dialog
+
+- When the commit dialog has no prefilled message (old runs, several runs' changes at once, a question run selected), "메시지 제안" writes one.
+- Server: POST /api/project/commit/suggest gathers the project's runs since the last commit (`lastCommitTime`) that changed files, with their own commitMessage, and the `diffStat` of the chosen files (secrets left out, new files named).
+- `suggestCommitMessage`:
+  - one run with a valid message → that message, no model call;
+  - otherwise one read-only lead turn (effort low) that does not open files and gets the runs, the diff summary and the commit rules;
+  - the message comes through submit_report and is checked by `commitMessageProblems`, so an English subject is sent back for a fix.
+- Tests: 292 passing.

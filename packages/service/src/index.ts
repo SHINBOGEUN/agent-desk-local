@@ -14,3 +14,5 @@ export { applyTeamDraft, parseTeamDraft, roleFileWith, runTeamDraft, skillFileTe
 export type { ApplyChoice, DraftSkill, TeamDraft, TeamDraftResult } from './team-draft.ts';
 export { parseDesign, runDesign } from './design.ts';
 export type { DesignDraft, DesignResult } from './design.ts';
+export { commitPrompt, suggestCommitMessage } from './commit-suggest.ts';
+export type { CommitSuggestion, RunForCommit } from './commit-suggest.ts';

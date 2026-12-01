@@ -11,10 +11,10 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime } from '#project';
 import type { NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
-import { applyTeamDraft, runTeamDraft, runDesign, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
+import { applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
 import type { Limits } from '#service';
 import { summarizeBench } from './bench-results.ts';
 import { pickFolderNative } from './pick-folder.ts';
@@ -411,6 +411,33 @@ export function createServer(options: ServerOptions): LocalServer {
       const report = Number.isInteger(runId) && runId > 0 ? withStore(store => store.getReport(runId)) as { builder?: { commitMessage?: string; changedFiles?: string[] } } | null : null;
       const suggested = report?.builder?.commitMessage ? cleanCommitMessage(report.builder.commitMessage) : '';
       return send(res, 200, { ...gitInfo(project), language, push: config.commit?.push ?? true, suggested, suggestedProblems: suggested ? commitMessageProblems(suggested, language) : [], runFiles: report?.builder?.changedFiles ?? [] });
+    }
+    if (method === 'POST' && p === '/api/project/commit/suggest') {
+      // One message for everything chosen: the single run's own message, or a short lead turn over the runs since
+      // the last commit and the diff summary.
+      const body = await readBody(req);
+      const project = projectDir(body.project);
+      notWhileRunning(project);
+      const config = loadProject(project).config;
+      const language = config.commit?.language ?? config.language ?? (body.lang === 'ko' ? 'ko' : 'en');
+      const since = lastCommitTime(project);
+      const runs = withStore(store => store.listRuns(project, 50)
+        .filter(run => run.status !== 'running' && (!since || run.startedAt > new Date(since).toISOString()))
+        .map(run => ({ run, report: store.getReport(run.id) as { builder?: { commitMessage?: string; changedFiles?: string[] } } | null }))
+        .filter(entry => entry.report?.builder?.changedFiles?.length)
+        .slice(0, 10)
+        .map(entry => ({ id: entry.run.id, request: redactSecrets(entry.run.request), ...(entry.report?.builder?.commitMessage ? { message: entry.report.builder.commitMessage } : {}) })))
+        .reverse();
+      const files = Array.isArray(body.files) ? body.files.filter((file): file is string => typeof file === 'string') : [];
+      const kind = planRuntimes(config).assignment.lead;
+      let command: string | undefined;
+      if (kind !== 'fake') {
+        const found = locate(kind, options.env, options.platform, readMachineSettings(dir));
+        if (!found) throw new HttpError(422, `${kind === 'codex' ? 'Codex' : 'Claude'} was not found`);
+        command = found.path;
+      }
+      const result = await suggestCommitMessage({ project, runtime: options.createRuntime(kind, command), language, rules: commitRules(config, language), runs, diffStat: diffStat(project, files) });
+      return send(res, result.ok ? 200 : 422, result);
     }
     if (method === 'POST' && p === '/api/project/commit') {
       const body = await readBody(req);
