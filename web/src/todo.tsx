@@ -122,18 +122,23 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
 
           {!draft && items.length ? (
             <>
-              {next ? <p className="todo-next">{t('todoNextUp')}: <strong>{next.id} {next.title}</strong></p> : <p className="todo-next">{t('todoAllDone')}</p>}
-              {groups(items).map(([phase, list]) => (
-                <div key={phase} className="todo-phase">
-                  {phase ? <h4>{phase} <span className="muted">{list.filter(item => item.status === 'done').length}/{list.length}</span></h4> : null}
-                  <ul>{list.map(item => (
+              {next ? (
+                <div className="todo-next-card">
+                  <div><span className="label">{t('todoNextUp')}</span><strong>{next.id} {next.title}</strong>{next.detail ? <span className="muted">{next.detail}</span> : null}</div>
+                  <button className="primary" disabled={busy} onClick={() => { void start(next); }}>{next.status === 'doing' ? t('todoStartAgain') : t('todoStart')}</button>
+                </div>
+              ) : <p className="todo-next">{t('todoAllDone')}</p>}
+              {groups(items).map(([phase, list]) => {
+                const doneCount = list.filter(item => item.status === 'done').length;
+                const finished = doneCount === list.length;
+                const body = <ul>{list.map(item => (
                     <li key={item.id} className={`todo-item status-${item.status}`}>
                       <input type="checkbox" checked={item.status === 'done'} aria-label={item.title} onChange={event => { void apply(api.todoEdit(project, { id: item.id, status: event.target.checked ? 'done' : 'todo' }, lang)); }} />
                       <button className="todo-text plain" onClick={() => setOpen(open === item.id ? null : item.id)}>
                         <strong><span className="todo-id">{item.id}</span> {item.title}</strong>
                         {item.status === 'doing' ? <span className="badge tone-warning">{t('todoDoing')}{item.runs.length ? ` #${item.runs.at(-1)}` : ''}</span> : null}
                         {item.status === 'doing' && item.runs.length && runStatus?.(item.runs.at(-1)!) && runStatus(item.runs.at(-1)!) !== 'running' ? <span className="todo-why">{t('todoDoingWhy', { id: item.runs.at(-1)!, status: t(`status_${runStatus(item.runs.at(-1)!)}` as 'status_completed') })}</span> : null}
-                        {item.detail ? <span className="muted">{item.detail}</span> : null}
+                        {item.detail && item.status !== 'done' ? <span className="muted">{item.detail}</span> : null}
                         {item.note ? <span className="todo-note">{item.note}</span> : null}
                       </button>
                       {item.status !== 'done' ? <button className="small" disabled={busy} onClick={() => { void start(item); }}>{t('todoStart')}</button> : <span />}
@@ -150,9 +155,17 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
                         </div>
                       ) : null}
                     </li>
-                  ))}</ul>
-                </div>
-              ))}
+                  ))}</ul>;
+                // a finished phase folds to one line; the open work stays in view
+                return finished && phase ? (
+                  <details key={phase} className="todo-phase done-phase"><summary><span className="todo-done-mark">✓</span>{phase} <span className="muted">{doneCount}/{list.length}</span></summary>{body}</details>
+                ) : (
+                  <div key={phase} className="todo-phase">
+                    {phase ? <h4>{phase} <span className="muted">{doneCount}/{list.length}</span></h4> : null}
+                    {body}
+                  </div>
+                );
+              })}
             </>
           ) : null}
 

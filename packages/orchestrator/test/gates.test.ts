@@ -157,8 +157,17 @@ test('G2 mismatch and not_done requirements are REDO reasons', async () => {
   assert.equal(result.redo, 2);
   const texts = runtime.turns.filter(turn => turn.role === 'builder').map(turn => turn.input.text);
   assert.match(texts[1] ?? '', /not in changedFiles: extra\.txt/);
-  assert.match(texts[1] ?? '', /did not change: ghost\.txt/);
+  assert.doesNotMatch(texts[1] ?? '', /ghost\.txt/);
   assert.match(texts[2] ?? '', /reported as not done/);
+});
+
+test('G2: listing a file that did not change is a warning, not a redo', async () => {
+  const cwd = tmp();
+  const runtime = new FakeRuntime({ scripts: { lead: lead(), builder: [script([write('ok.txt'), { report: report(['ok.txt', 'README.md']) }])] } });
+  const result = await run(runtime, cwd, { redoLimit: 2 });
+  assert.equal(result.status, 'completed', result.reason);
+  assert.equal(result.redo, 0);
+  assert.ok(result.warnings.some(line => /did not change: README\.md/.test(line)));
 });
 
 test('false completion is caught: a report with no real change never completes', async () => {

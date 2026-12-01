@@ -256,3 +256,37 @@ The user wanted to stop relying on the chat to read results and decide next step
   - otherwise one read-only lead turn (effort low) that does not open files and gets the runs, the diff summary and the commit rules;
   - the message comes through submit_report and is checked by `commitMessageProblems`, so an English subject is sent back for a fix.
 - Tests: 292 passing.
+
+## Round 69 — UX pass on the real dashboard (MOYEOGO data, built-in browser)
+
+I opened the user's own dashboard in the desktop app's browser and read it with real runs.
+
+**Seen**
+- The chat repeated "프로젝트 파일을 바탕으로 답했습니다…" on every answer.
+- Long requests filled the run title and the chat.
+- Answers showed raw `**bold**`.
+- One-step answers still drew a timeline and a "변경 파일 확인 통과" chip.
+- The outcome reason of run #72 was a paragraph of file names.
+- The to-do list kept every finished item at full size.
+- The notes graph opened with run records and missing-link nodes, and the labels overlapped.
+
+**Harness**
+- Run #72 ended needs_review only because the builder listed files that an earlier run had changed. All requirements were done, and the review had fixed 7 findings.
+- G2 now treats "listed but not changed" as a warning, not a redo. Only unreported changes send work back.
+- The run brief gains "한 일:" (the builder summary), which also helps the project history.
+
+**UI**
+- Chat replies show what came out: the answer's gist or what the builder did, one sentence. Failures show the short reason.
+- User bubbles are clamped to 4 lines, with the full text in the tooltip.
+- The run title is 16px and 2 lines.
+- The chat header loses the duplicate project button.
+- A small Markdown renderer (`md.tsx`: headings, lists, bold, code, links, no HTML) is used for answers, the investigation headline, research summaries and the build summary.
+- Answer runs start with the timeline folded and no gate chips.
+- The outcome reason is cut to one sentence, with 더 보기.
+- To-do:
+  - a "다음 차례" card with its own 시작 / 다시 시작 button;
+  - finished phases fold to one line with ✓;
+  - finished items hide their detail.
+- Notes graph: run records and missing links are off by default.
+
+**Tests**: 293 passing.

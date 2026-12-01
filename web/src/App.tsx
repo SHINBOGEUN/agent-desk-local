@@ -14,6 +14,7 @@ import { CloneDialog } from './clone.tsx';
 import { TodoPanel, useTodo } from './todo.tsx';
 import { CommitDialog } from './commit.tsx';
 import { HelpPanel } from './help.tsx';
+import { Md, plainFirst } from './md.tsx';
 
 /** Set when a project was just imported with "survey right after": the run view starts the survey once. */
 const AUTO_SURVEY_KEY = (project: string): string => `agent-desk.autoSurvey:${project}`;
@@ -159,7 +160,7 @@ function Investigation({ answer, research, onDraft, onAddTodo }: { answer: NonNu
   const [added, setAdded] = useState<Record<number, boolean>>({});
   return (
     <>
-      {answer.headline ? <div className="section"><div className="label">{t('glanceTitle')}</div><p className="prose glance">{answer.headline}</p></div> : null}
+      {answer.headline ? <div className="section"><div className="label">{t('glanceTitle')}</div><Md className="glance" text={answer.headline} /></div> : null}
       {answer.next?.length ? (
         <div className="section"><div className="label">{t('nextTitle')}</div>
           <ol className="next-steps">{answer.next.map((step, index) => (
@@ -179,7 +180,7 @@ function Investigation({ answer, research, onDraft, onAddTodo }: { answer: NonNu
           {research.map((entry, index) => (
             <div key={index} className="angle">
               <strong>{entry.angle}</strong>
-              <p className="prose">{entry.summary}</p>
+              <Md text={entry.summary} />
               {entry.findings.length ? <ul>{entry.findings.map((finding, at) => <li key={at}>{finding.claim}<span className="evidence">{finding.evidence}</span></li>)}</ul> : null}
             </div>
           ))}
@@ -222,7 +223,7 @@ function BuildResult({ report, builder }: { report: RunReport; builder: NonNulla
   return (
     <>
       <div className="section"><div className="label">{t('summaryTitle')}</div>
-        <p className={`prose${longSummary && !summaryOpen ? ' clamp-3' : ''}`}>{builder.summary}</p>
+        <Md className={longSummary && !summaryOpen ? 'clamp-3' : ''} text={builder.summary} />
         {longSummary ? <button className="link" onClick={() => setSummaryOpen(value => !value)}>{summaryOpen ? t('showLess') : t('showMore')}</button> : null}
       </div>
       {builder.requirements.length ? (
@@ -265,6 +266,15 @@ function BuildResult({ report, builder }: { report: RunReport; builder: NonNulla
   );
 }
 
+/** The run's reason in one sentence; the whole of it on demand. */
+function OutcomeReason({ text }: { text: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const short = shortReason(text, 160);
+  const cut = short.text.length + 4 < text.replace(/\s+/g, ' ').trim().length;
+  return <p className="reason">{open || !cut ? text : short.text}{cut ? <button className="link" onClick={() => setOpen(value => !value)}>{open ? t('showLess') : t('showMore')}</button> : null}</p>;
+}
+
 /** What to do now, from plain rules over the result (no model call). */
 function NextActionsBar({ actions, onCommit, onReview, onResume, onRevert, onKeep }: { actions: NextAction[]; onCommit: () => void; onReview: () => void; onResume: () => void; onRevert: () => void; onKeep: (items: string[]) => Promise<void> }) {
   const { t } = useI18n();
@@ -294,7 +304,7 @@ function ReportCard({ report, workflow, onFollowUp, onDraft, onAddTodo }: { repo
   return (
     <div className="report" data-workflow={workflow ?? undefined}>
       {answer && (answer.headline || report.research?.length) ? <Investigation answer={answer} research={report.research ?? []} onDraft={onDraft} onAddTodo={onAddTodo} />
-        : answer ? <div className="section"><div className="label">{t('answerTitle')}</div><p className="prose">{answer.answer}</p><List title={t('sources')} items={answer.sources} /></div> : null}
+        : answer ? <div className="section"><div className="label">{t('answerTitle')}</div><Md text={answer.answer} /><List title={t('sources')} items={answer.sources} /></div> : null}
       {builder ? <BuildResult report={report} builder={builder} /> : (
         <>
           <ShortList title={t('unverifiedTitle')} items={report.unverified ?? []} />
@@ -609,11 +619,17 @@ function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTa
   const { detail, timeline, pending } = data;
   // the 3D scene is archived (web/archive/scene3d); a saved "scene" choice opens the timeline
   const [view, setView] = useState<'lanes' | 'hidden'>(() => (read(STAGE_KEY) === 'hidden' ? 'hidden' : 'lanes'));
+  // a plain answer has one step: its timeline says nothing, so it starts folded
+  const workflow = data.detail?.run.workflow ?? run.workflow;
+  const [answerOpen, setAnswerOpen] = useState(false);
+  useEffect(() => { setAnswerOpen(false); }, [run.id]);
+  const folded = workflow === 'answer' && run.status !== 'running' && !answerOpen;
+  const shownView = folded ? 'hidden' : view;
   const [revertNote, setRevertNote] = useState('');
   const [tab, setTab] = useState<'result' | 'review' | 'steps' | null>(null);
   const [requestOpen, setRequestOpen] = useState(false);
   useEffect(() => { setRevertNote(''); setTab(null); setRequestOpen(false); }, [run.id]);
-  const pick = (next: 'lanes' | 'hidden'): void => { setView(next); write(STAGE_KEY, next); };
+  const pick = (next: 'lanes' | 'hidden'): void => { if (workflow === 'answer') { setAnswerOpen(next === 'lanes'); return; } setView(next); write(STAGE_KEY, next); };
   const status = detail?.run.status ?? run.status;
   const running = status === 'running';
   const settings = detail?.settings ?? null;
@@ -661,11 +677,11 @@ function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTa
         </div>
         {settings?.fallback ? <p className="msg-meta warn-text">{(() => { const match = /Codex (5-hour|weekly) usage is (\d+)% \(switch at (\d+)%\)/.exec(settings.fallback); return match ? t('fallbackNote', { window: t(match[1] === 'weekly' ? 'fallbackWeekly' : 'fallback5h'), used: match[2]!, at: match[3]! }) : settings.fallback; })()}</p> : null}
       </header>
-      <div className={`stage${view === 'hidden' ? ' folded' : ''}`}>
+      <div className={`stage${shownView === 'hidden' ? ' folded' : ''}`}>
         <div className="stage-head">
           <div className="seg" role="group" aria-label={t('viewLanes')}>
-            <button className={view === 'lanes' ? 'on' : ''} aria-pressed={view === 'lanes'} onClick={() => pick('lanes')}>{t('viewLanes')}</button>
-            <button className={view === 'hidden' ? 'on' : ''} aria-pressed={view === 'hidden'} onClick={() => pick('hidden')}>{t('stageFold')}</button>
+            <button className={shownView === 'lanes' ? 'on' : ''} aria-pressed={shownView === 'lanes'} onClick={() => pick('lanes')}>{t('viewLanes')}</button>
+            <button className={shownView === 'hidden' ? 'on' : ''} aria-pressed={shownView === 'hidden'} onClick={() => pick('hidden')}>{t('stageFold')}</button>
           </div>
           {running ? (
             <div className="live-line">
@@ -676,15 +692,15 @@ function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTa
           ) : null}
           {live && running ? <button className="ghost danger push" onClick={() => { void api.cancel(); }}>{t('stop')}</button> : null}
         </div>
-        {view === 'lanes' ? <RoleLanes timeline={timeline} runtimes={runtimes} live={running} /> : null}
+        {shownView === 'lanes' ? <RoleLanes timeline={timeline} runtimes={runtimes} live={running} /> : null}
       </div>
       {pending && live ? <QuestionBlock pending={pending} /> : null}
       {!running ? (
         // the outcome in one strip: what happened, which checks ran, what you can do next
         <div className={`outcome status-${statusTone(status)}`}>
-          {detail?.run.reason ? <p className="reason">{detail.run.reason}</p> : null}
+          {detail?.run.reason ? <OutcomeReason text={detail.run.reason} /> : null}
           <div className="outcome-row">
-            {summary.length ? <div className="chips">{summary.map(entry => {
+            {summary.length && workflow !== 'answer' ? <div className="chips">{summary.map(entry => {
               // a check that only ever skipped did not pass: say so (no "tests passed" when no test ran)
               const skippedOnly = !entry.failed && !entry.ok && entry.skipped > 0;
               return <span key={entry.gate} title={gateName.help(entry.gate)} className={`badge tone-${entry.failed ? 'danger' : skippedOnly ? 'neutral' : 'success'}`}>{gateName.name(entry.gate)} {entry.failed ? t('gateFailedTimes', { n: entry.failed }) : skippedOnly ? t('gateSkipped') : t('gateOk')}</span>;
@@ -905,7 +921,10 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
   }, [thread, project, t]);
   const replyLine = (run: RunRow): string => {
     if (run.id === activeRow?.id) { const step = liveData.timeline.steps.at(-1); return step ? t('workingOn', { role: step.role, step: step.step }) : t('starting'); }
-    return run.reason ?? '';
+    // what came out, not the generic status line: the answer's gist or what the builder did (from the run brief)
+    const field = (label: string): string => (run.brief ?? '').split('\n').find(line => line.startsWith(`${label}: `))?.slice(label.length + 2) ?? '';
+    const gist = run.status === 'completed' || run.status === 'needs_review' ? field('한 일') || field('답변 요지') : '';
+    return gist ? plainFirst(gist, 110) : shortReason(run.reason ?? '', 110).text;
   };
 
   return (
@@ -921,7 +940,6 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
         <header className="chat-head">
           <div className="chat-title">
             <h2>{t('chatTitle')}</h2>
-            <button className="path" title={t('changeProject')} onClick={onOpen}>{projectName(project)}</button>
           </div>
           <button className="ghost small push todo-open" onClick={() => setTodoOpen({ design: false })}>{t('todoButton')}{todoPlan?.items.length ? <span className="todo-count">{todoPlan.items.filter(item => item.status === 'done').length}/{todoPlan.items.length}</span> : null}</button>
           <button className="ghost small" onClick={() => setCommitOpen(true)}>{t('commitButton')}</button>
@@ -936,7 +954,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
             const time = new Date(run.startedAt).toLocaleTimeString(lang === 'ko' ? 'ko-KR' : 'en-US', { hour: '2-digit', minute: '2-digit' });
             return (
               <article key={run.id} className="exchange">
-                <div className="msg msg-user"><div className="bubble">{run.request}</div><span className="msg-meta">{t('you')} · {time}</span></div>
+                <div className="msg msg-user"><div className="bubble" title={run.request.length > 200 ? run.request : undefined}><span className="bubble-text">{run.request}</span></div><span className="msg-meta">{t('you')} · {time}</span></div>
                 <button className={`reply status-${statusTone(run.status)}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setSelectedId(run.id)}>
                   <span className="reply-head"><span className="run-id">#{run.id}</span><Badge status={run.status} /><span className="msg-meta">{durationOf(run, lang).replace(/^ · /, '')}</span>{on ? <span className="reply-viewing push">{t('viewingRun')}</span> : null}</span>
                   {replyLine(run) ? <span className="reply-text">{replyLine(run)}</span> : null}

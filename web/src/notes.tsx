@@ -173,8 +173,8 @@ export function NotesView({ project, busy }: { project: string | null; busy: boo
   const [error, setError] = useState('');
   const [folder, setFolder] = useState<string>('all');
   const [query, setQuery] = useState('');
-  const [showRuns, setShowRuns] = useState(true);
-  const [showMissing, setShowMissing] = useState(true);
+  const [showRuns, setShowRuns] = useState(false);
+  const [showMissing, setShowMissing] = useState(false);
   const [mode, setMode] = useState<'2d' | '3d'>(() => { try { return localStorage.getItem('agent-desk.graph') === '2d' ? '2d' : '3d'; } catch { return '3d'; } });
   const pickMode = (next: '2d' | '3d'): void => { setMode(next); try { localStorage.setItem('agent-desk.graph', next); } catch { /* not kept */ } };
   const [open, setOpen] = useState<Open | null>(null);

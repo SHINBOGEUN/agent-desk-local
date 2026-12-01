@@ -579,6 +579,7 @@ async function runReview(ctx: RunContext, input: { request: string; requirements
 }
 
 function completeBuild(ctx: RunContext, report: BuilderReport, g2: GateResult, g3: GateResult, base: Partial<RunResult>, review: ReviewOutcome): RunResult {
+  for (const warning of (g2.data?.warnings as string[] | undefined) ?? []) ctx.warnings.push(warning);
   const testFiles = (g2.data?.testFilesChanged as string[] | undefined) ?? [];
   if (testFiles.length) ctx.warnings.push(ctx.say(`Test or check files changed: ${testFiles.join(', ')}. Confirm the change was required by the request.`, `테스트·검사 파일이 바뀌었습니다: ${testFiles.join(', ')}. 요청에 필요한 변경이었는지 확인하세요.`));
   const openIds = report.requirements.filter(entry => entry.status === 'unverified').map(entry => entry.id);

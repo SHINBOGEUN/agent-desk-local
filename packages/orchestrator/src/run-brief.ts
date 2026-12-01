@@ -19,6 +19,7 @@ export function buildRunBrief(request: string, result: RunResult): string {
   const lines = [`요청: ${clip(request, 240)}`, `결과: ${result.status} — ${clip(result.reason, 320)}`];
   if (result.workflow) lines.push(`처리: ${result.workflow}${result.redo ? ` · 재작업 ${result.redo}회` : ''}${result.review ? ` · 리뷰 ${result.review.verdict}` : ''}`);
   if (result.answer) lines.push(`답변 요지: ${clip(result.answer.answer, 400)}`);
+  if (result.builder?.summary) lines.push(`한 일: ${clip(result.builder.summary, 240)}`);
   const files = result.builder?.changedFiles ?? [];
   if (files.length) lines.push(`변경 파일: ${list(files, 10)}`);
   const open = result.builder?.requirements.filter(entry => entry.status !== 'done').map(entry => `${entry.id}(${entry.status})`) ?? [];
@@ -52,7 +53,7 @@ export function projectHistory(runs: readonly { id: number; startedAt: string; b
   let used = 0;
   let shown = 0;
   for (const [index, run] of runs.entries()) {
-    const text = index < FULL_BRIEFS ? `#${run.id} ${run.startedAt.slice(0, 10)}\n${clip(run.brief, 600).replace(/ (결과|처리|답변 요지|변경 파일|남은 요구사항|확인 못 한 것|주의): /g, '\n$1: ')}` : oneLine(run.id, run.startedAt, run.brief);
+    const text = index < FULL_BRIEFS ? `#${run.id} ${run.startedAt.slice(0, 10)}\n${clip(run.brief, 600).replace(/ (결과|처리|답변 요지|한 일|변경 파일|남은 요구사항|확인 못 한 것|주의): /g, '\n$1: ')}` : oneLine(run.id, run.startedAt, run.brief);
     if (used + text.length + 1 > maxChars) break;
     parts.push(text);
     used += text.length + 1;

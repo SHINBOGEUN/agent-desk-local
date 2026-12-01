@@ -731,3 +731,23 @@ details.fold > summary { cursor: pointer; font-size: 12px; color: var(--muted); 
 .help-section h3 { margin: 0 0 6px; font-size: 14px; }
 .help-section ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; line-height: 1.6; }
 .commit-dialog .label { display: flex; align-items: center; gap: 8px; }
+
+/* readability pass (real-data review) */
+.run-request { font-size: 16px; line-height: 1.5; }
+.run-request.clamped { -webkit-line-clamp: 2; }
+.msg-user .bubble-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.run-head > .link { align-self: flex-start; }
+.outcome .reason .link { margin-left: 6px; }
+.md { display: grid; gap: 6px; font-size: 14px; line-height: 1.65; }
+.md p { margin: 0; }
+.md h4 { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.md ul, .md ol { margin: 0; padding-left: 20px; display: grid; gap: 3px; }
+.md code { font-family: var(--mono); font-size: 12px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
+.md strong { color: var(--ink); }
+.md.glance { font-size: 15px; }
+.md.clamp-3 { max-height: 5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 60%, transparent); mask-image: linear-gradient(#000 60%, transparent); }
+.todo-next-card { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: var(--radius); background: var(--accent-bg); }
+.todo-next-card > div { display: grid; gap: 2px; font-size: 13px; }
+.todo-next-card .label { font-size: 11px; color: var(--accent); }
+.done-phase > summary { cursor: pointer; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+.todo-done-mark { width: 16px; height: 16px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); display: inline-grid; place-items: center; font-size: 10px; }

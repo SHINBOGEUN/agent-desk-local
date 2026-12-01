@@ -44,13 +44,15 @@ export function checkChangeReport(input: { attempt: number; cwd: string; reporte
   const falseClaims = [...reported].filter(file => !actual.has(file)).sort();
   const problems: string[] = [];
   if (unreported.length) problems.push(pick(input.language, `These files changed but were not in changedFiles: ${unreported.join(', ')}`, `다음 파일이 바뀌었지만 changedFiles에 없습니다: ${unreported.join(', ')}`));
-  if (falseClaims.length) problems.push(pick(input.language, `These files were listed in changedFiles but did not change: ${falseClaims.join(', ')}`, `다음 파일은 changedFiles에 있지만 실제로는 바뀌지 않았습니다: ${falseClaims.join(', ')}`));
+  // Listing a file that did not change (often one an earlier run left uncommitted) is over-reporting, not a hidden
+  // change: it is kept as a warning and does not send the work back (MOYEOGO run #72 ended needs_review over it).
+  const warnings = falseClaims.length ? [pick(input.language, `These files were listed in changedFiles but did not change: ${falseClaims.join(', ')}`, `다음 파일은 changedFiles에 있지만 이번 작업에서 바뀌지 않았습니다: ${falseClaims.join(', ')}`)] : [];
   // only tests that existed before can be weakened; a new test file is not a warning
   const testFilesChanged = [...input.diff.modified, ...input.diff.deleted].filter(isTestPath).sort();
   return {
     gate: 'G2', ok: problems.length === 0, attempt: input.attempt,
     detail: problems.length ? pick(input.language, `report and real changes differ (${unreported.length} unreported, ${falseClaims.length} not changed)`, `보고와 실제 변경이 다릅니다 (보고 누락 ${unreported.length}개, 변경 없음 ${falseClaims.length}개)`) : pick(input.language, `${actual.size} changed file(s) match the report`, `변경된 파일 ${actual.size}개가 보고와 일치합니다`),
-    problems, data: { changed: [...actual].sort(), unreported, falseClaims, testFilesChanged },
+    problems, data: { changed: [...actual].sort(), unreported, falseClaims, testFilesChanged, warnings },
   };
 }
 
