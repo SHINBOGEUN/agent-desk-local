@@ -751,3 +751,116 @@ details.fold > summary { cursor: pointer; font-size: 12px; color: var(--muted); 
 .todo-next-card .label { font-size: 11px; color: var(--accent); }
 .done-phase > summary { cursor: pointer; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center; padding: 4px 0; }
 .todo-done-mark { width: 16px; height: 16px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); display: inline-grid; place-items: center; font-size: 10px; }
+
+/* ==========================================================================
+ * Design layer v3: "the review desk"
+ * One warm graphite surface family; colour belongs to the two models (Codex
+ * teal, Claude violet) and to status. Selection is lighter ink, not a hue.
+ * Fewer boxes: sections are separated by space and hairlines; only overlays
+ * float. Type: Pretendard (one family), tabular numbers for meta.
+ * ========================================================================== */
+:root {
+  --paper: #141517; --panel: #1a1b1e; --sunk: #222326; --raised: #26272b;
+  --line: #2e2f34; --line-soft: #232428;
+  --ink: #edece8; --muted: #a3a19b; --faint: #75736e;
+  --side: #111214; --side-ink: #edece8; --side-muted: #a3a19b; --side-hover: #1f2023; --side-on: #2a2b2f;
+  --codex: #4fd1bd; --codex-bg: #15302c; --claude: #b4a2ff; --claude-bg: #272241;
+  --ok: #8fd19e; --ok-bg: #1b2b20; --bad: #ff9a8f; --bad-bg: #36201d; --warn: #e9c46a; --warn-bg: #33291a;
+  --accent: #edece8; --accent-bg: #26272b;
+  --user: #2a2b2f; --user-ink: #edece8;
+  --radius-s: 6px; --radius: 8px; --radius-l: 12px;
+  --shadow: 0 18px 48px -20px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --font: "Pretendard Variable", Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Segoe UI", "Malgun Gothic", system-ui, sans-serif;
+  font-size: 14px; line-height: 1.6; letter-spacing: -0.003em;
+
+}
+h1, h2, h3, h4 { letter-spacing: -0.015em; font-weight: 650; }
+.msg-meta, .run-line, .lane-axis, .count, .todo-progress, .team-chip { font-variant-numeric: tabular-nums; }
+::selection { background: rgba(237, 236, 232, 0.22); }
+:focus-visible { outline: 2px solid rgba(237, 236, 232, 0.55); outline-offset: 2px; }
+
+/* buttons: quiet by default, one filled primary */
+button { background: transparent; border: 1px solid var(--line); border-radius: var(--radius-s); padding: 5px 12px; font-size: 13px; color: var(--ink); }
+button:hover:not(:disabled) { background: var(--sunk); border-color: var(--line); }
+button.small { padding: 3px 10px; font-size: 12.5px; }
+.ghost { border-color: transparent; color: var(--muted); }
+.ghost:hover:not(:disabled) { color: var(--ink); background: var(--sunk); }
+.primary, button.primary { background: var(--ink); color: #141517; border-color: var(--ink); font-weight: 600; padding: 7px 16px; border-radius: var(--radius-s); }
+.primary:hover:not(:disabled) { background: #ffffff; border-color: #ffffff; }
+button.link, .link { border: 0; background: none; padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line); font-size: 12.5px; }
+button.link:hover { color: var(--ink); background: none; }
+input, textarea, select { background: var(--sunk); border-color: var(--line); border-radius: var(--radius-s); }
+input:focus, textarea:focus, select:focus { border-color: var(--faint); outline: none; }
+
+/* status: a dot and a word instead of filled pills */
+.badge { background: transparent !important; padding: 0; font-weight: 600; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.badge.tone-success { color: var(--ok); } .badge.tone-danger { color: var(--bad); } .badge.tone-warning { color: var(--warn); } .badge.tone-accent { color: var(--ink); } .badge.tone-neutral { color: var(--faint); }
+
+/* top bar */
+.topbar { background: var(--side); border-bottom: 1px solid var(--line-soft); padding: 8px 18px; gap: 14px; }
+.tabs button { border-radius: var(--radius-s); padding: 5px 11px; font-size: 13.5px; border: 0; }
+.tabs button.on { background: transparent; color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); border-radius: 0; }
+.tabs button:hover:not(.on) { background: transparent; color: var(--ink); }
+.brand { font-weight: 700; letter-spacing: -0.02em; }
+.brand-mark i { width: 5px; height: 15px; border-radius: 2px; }
+.usage-inline summary { border-color: var(--line-soft); background: transparent; }
+.lang { background: transparent; border: 1px solid var(--line-soft); }
+.lang button.on { background: var(--raised); }
+
+/* run pane: one column of sections, not a stack of cards */
+.run-side { background: var(--paper); padding: 22px 32px 40px; }
+.run-pane { gap: 18px; max-width: 980px; }
+.run-head { gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
+.run-request { font-size: 17px; font-weight: 650; letter-spacing: -0.02em; }
+.team-chip { background: transparent; border: 1px solid var(--line-soft); }
+.stage { background: transparent; border: 0; padding: 0; gap: 10px; }
+.stage.folded { gap: 0; }
+.lane-track { background: var(--panel); }
+.seg { background: transparent; border: 1px solid var(--line-soft); }
+.outcome { background: var(--panel); border: 0; border-left: 2px solid var(--faint); border-radius: 0 var(--radius) var(--radius) 0; padding: 14px 18px; }
+.outcome .reason { color: var(--ink); font-size: 15px; font-weight: 500; }
+.next-actions-bar { border-top-color: var(--line); }
+.na-note { background: transparent; border: 1px dashed color-mix(in srgb, var(--warn) 45%, transparent); }
+.run-tabs { background: transparent; border: 0; border-radius: 0; }
+.tab-row { padding: 0; border-bottom-color: var(--line-soft); }
+.tab-row button { padding: 9px 2px; margin-right: 22px; font-size: 13.5px; }
+.tab-row button.on { border-bottom-color: var(--ink); }
+.tab-row button:hover:not(:disabled) { background: transparent; }
+.tab-body { padding: 18px 0 0; gap: 20px; }
+.report .label, .label { color: var(--faint); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.report .section + .section { padding-top: 2px; }
+details.fold { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.req-row:hover { background: var(--panel); }
+.next-steps li { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+.next-steps li:last-child { border-bottom: 0; }
+
+/* conversation column */
+.chat { background: var(--panel); border-left: 1px solid var(--line-soft); }
+.chat-head { border-bottom: 1px solid var(--line-soft); }
+.chat-head h2 { font-size: 14px; color: var(--muted); font-weight: 600; }
+.msg-user .bubble { background: var(--raised); border-radius: 12px 12px 3px 12px; padding: 9px 13px; }
+.reply { background: transparent; border: 0; border-left: 2px solid var(--faint); border-radius: 0 var(--radius) var(--radius) 0; padding: 6px 10px 8px 12px; width: 94%; }
+.reply:hover:not(:disabled) { background: var(--sunk); }
+.reply.on { background: var(--raised); border-color: transparent; }
+.reply.on.status-success { border-left-color: var(--ok); } .reply.on.status-danger { border-left-color: var(--bad); } .reply.on.status-warning { border-left-color: var(--warn); }
+.reply-text { color: var(--ink); opacity: 0.82; }
+.reply-viewing { color: var(--faint) !important; font-size: 11px; }
+.composer { background: var(--sunk); border-color: var(--line); border-radius: var(--radius-l); box-shadow: none; }
+.composer:focus-within { border-color: var(--faint); }
+
+/* overlays float; everything else is flat */
+.overlay { background: rgba(8, 8, 9, 0.62); backdrop-filter: blur(2px); }
+.todo-panel, .settings { background: var(--panel); box-shadow: var(--shadow); border-radius: var(--radius-l); }
+.settings-head { border-bottom-color: var(--line-soft); }
+.todo-next-card { background: var(--raised); border-left: 2px solid var(--ink); border-radius: 0 var(--radius) var(--radius) 0; }
+.todo-next-card .label { color: var(--muted); }
+.todo-item:hover { background: var(--sunk); }
+.todo-design, .todo-draft { background: var(--sunk); }
+.todo-bar span { background: var(--ok); }
+.question { background: var(--raised); border-left: 2px solid var(--ink); border-radius: 0 var(--radius) var(--radius) 0; }
+.plan-warns { border-radius: var(--radius-s); }
+.md code, .mono { font-family: var(--mono); }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--ok); }
+.outcome .reason { font-size: 14px; }
+.run-request { font-size: 16px; font-weight: 600; }

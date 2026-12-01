@@ -290,3 +290,24 @@ I opened the user's own dashboard in the desktop app's browser and read it with 
 - Notes graph: run records and missing links are off by default.
 
 **Tests**: 293 passing.
+
+## Round 70 — Design layer v3, "the review desk"
+
+The user found the UI cheap-looking next to other AI tools. Plan, then build:
+
+- Subject: a desk where one developer reviews what a small AI team did. The memorable thing is model identity (Codex teal, Claude violet); everything else stays quiet.
+- Color: a warm graphite family (#141517 / #1a1b1e / #222326 / #26272b), warm white ink (#edece8), muted (#a3a19b).
+  - Hue is kept for the two models and for status.
+  - Selection, tabs and the primary button use ink, not a third accent color. This replaces the blue-gray SaaS dark and its periwinkle accent.
+- Type: Pretendard Variable (jsDelivr) as the one UI family, JetBrains Mono for code and paths, tabular numbers for meta, tighter heading tracking.
+- Structure: fewer boxes.
+  - The run pane is one column of sections separated by space and hairlines.
+  - The timeline, tabs and reply cards lose their card borders and shadows; only overlays float, with a soft shadow and a blurred backdrop.
+  - Outcome, next-up and the question use a 2px left rule.
+- Components:
+  - buttons are quiet (outline or ghost), with one ink-filled primary;
+  - status badges are a dot and a word instead of filled pills;
+  - tabs are underlined;
+  - checkboxes use the ok color.
+- Tried and dropped: `font-feature-settings: "ss06"` drew boxed letters and digits with the fallback CJK font.
+- Checked by screenshots of the result pane, the conversation and the to-do popup (fallback font in the container).
