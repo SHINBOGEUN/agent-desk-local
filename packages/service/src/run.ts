@@ -195,14 +195,16 @@ export async function executeRun(options: ExecuteOptions): Promise<ExecuteOutcom
       images: options.images?.length ?? 0, ...(resumed ? { resumeOf: resumed.id } : {}), notes,
     });
 
+    const commitNote = `Commit rules (for any commit message you write):\n${commitRules(config, language === 'ko' ? 'ko' : 'en').map(rule => `- ${rule}`).join('\n')}`;
     const runConfig: RunConfig = {
       cwd: project,
       runtime: runtimeMap,
       access: settings.access,
       effort: settings.effort,
       models: settings.models,
-      // the commit rules go to the builder, who writes the message with its report
-      roleNotes: { ...settings.roleNotes, builder: [settings.roleNotes.builder ?? '', `Commit rules:\n${commitRules(config, language === 'ko' ? 'ko' : 'en').map(rule => `- ${rule}`).join('\n')}`].filter(Boolean).join('\n\n') },
+      // every role gets the commit rules: the builder writes the message with its report, and a lead or researcher
+      // asked for a commit message (run #76 wrote one in English) follows the same rules
+      roleNotes: Object.fromEntries((['lead', 'builder', 'verifier', 'researcher'] as const).map(role => [role, [settings.roleNotes[role] ?? '', commitNote].filter(Boolean).join('\n\n')])),
       skills,
       verify,
       restorePointDir: path.join(dir, 'restore', String(runId)),

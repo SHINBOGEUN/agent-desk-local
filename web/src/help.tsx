@@ -32,6 +32,7 @@ const KO: Section[] = [
   ] },
   { title: '커밋과 되돌리기', items: [
     '"커밋" → 파일을 고르고 메시지를 확인한 뒤 "커밋하고 푸시". 메시지는 builder가 커밋 규칙대로 미리 써 둡니다.',
+    '대화로 "커밋해줘"라고 보내면 규칙에 맞는 메시지만 써 줍니다. 실제 커밋은 [커밋] 버튼으로 합니다.',
     '비밀 파일(.env, keystore, google-services.json 등)은 커밋할 수 없습니다. 따로 옮기세요.',
     '결과가 마음에 들지 않으면 "되돌리기 미리 보기" → "되돌리기"로 그 실행의 변경을 취소합니다.',
     '원격 DB(Supabase 등) 적용과 실기기 확인은 하네스가 하지 않습니다. 직접 하고 할 일에 체크하세요.',
@@ -70,6 +71,7 @@ const EN: Section[] = [
   ] },
   { title: 'Commit and revert', items: [
     '"Commit" → pick files, check the message, "Commit and push". The builder drafts the message to the commit rules.',
+    'Asking "commit this" in the chat only drafts a message to the rules; the Commit button makes the commit.',
     'Secrets (.env, keystores, google-services.json, ...) cannot be committed; move them another way.',
     'To undo a run\'s changes: "Preview revert" → "Revert".',
     'Applying to a remote database and checking on real devices is up to you; tick the to-do when done.',

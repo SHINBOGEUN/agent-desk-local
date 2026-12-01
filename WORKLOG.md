@@ -235,3 +235,14 @@ The user wanted to stop relying on the chat to read results and decide next step
 - A "도움말" button in the top bar opens a short guide by task (ko/en): starting, design and to-dos, asking, reading results, commit and revert, trouble.
 
 **Tests**: 289 passing (`shortReason`, `nextActions`, `planWarnings`, `noteRunInTodo`).
+
+## Round 67 — Commit messages came out in English (MOYEOGO runs #76–78)
+
+- The user asked in the chat for a commit message. The lead classified it as an investigation, and the researcher wrote `Implement group settlement requests and transfer confirmations`.
+- Cause: the commit rules went only to the builder (round 63), so the lead and the researcher never saw "write in Korean".
+- The project memory also held "커밋 메시지를 사용자에게 먼저 보여 주고 승인받은 뒤 푸시합니다", but no role commits.
+- Fixes:
+  - every role gets the commit rules in its notes;
+  - LEAD: a request to commit, push or write a commit message is "answer": write the message to the rules and point to the Commit button (the harness never runs git commit or push), reading no more than `git status` and `git diff --stat`;
+  - the help says the same.
+- Also seen: MOYEOGO has no `.agent-desk/config.json`, so no verify command is set (the harness falls back to `npm run check`).

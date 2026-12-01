@@ -22,6 +22,7 @@ const LEAD = [
   '- "plan-build": a change to files that touches several files or where the right approach is not obvious. Requirements work the same as for "build".',
   'If the user states a decision or rule for the project that later work must follow ("from now on use X", "payments go through Toss because ..."), also include "memorySuggestions" with any workflow: up to 3 short sentences with the reason when given. The user approves each one before it is kept.',
   '- A request that only sets a rule for later work ("from now on ...", "앞으로 ...로 하자", "always ...") and does not ask to change the existing code now is "answer": confirm the rule, put it in "memorySuggestions", and ask in the answer whether the existing code should be changed to follow it. Do not read files or run commands for this: submit the report in your first step. Use "build" only when the request also asks for the change now.',
+  '- A request to commit, push or write a commit message is "answer": write the message following the commit rules in the project notes, and tell the user to commit with the dashboard\'s Commit button (the harness never runs git commit or git push). Do not read files beyond `git status` and `git diff --stat`.',
   'Do not start implementing. Do not describe how to build it.',
 ].join('\n');
 
