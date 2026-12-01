@@ -199,3 +199,9 @@ The user wanted the harness to commit and push, with rules for messages: Korean 
 - When a run started from an item finishes, its `unverified` list is added to the memo as "#<run> 확인 못 함:" (at most 5 lines, once per run), whether or not the run completed. What was left unchecked stays visible after the box is ticked.
 - An item still in progress says how its last run ended (round 63 follow-up).
 - Tests: 285 passing.
+
+## Round 65 — changedFiles rule worded wrong (T8 run)
+
+- Round 61 told the builder to leave out "files that were already uncommitted before you started".
+- In the T8 run the builder edited docs/DECISIONS.md, which already had uncommitted changes, and left it out of changedFiles. G2 sent it back for one needless redo.
+- The rule now says: list every file you touched in this task, even one that already had uncommitted changes (the harness compares contents, not git status); leave out only .agent-desk/ and files you did not touch.
