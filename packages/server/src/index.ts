@@ -23,7 +23,7 @@ import { FEEDBACK_CAUSES, RunStore, redactSecrets } from '#store';
 import type { FeedbackCause, QualityRow } from '#store';
 import { qualityCsv, qualitySummary } from './quality.ts';
 import { cloneProject } from './clone.ts';
-import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, itemDoneText, questionText, resumeTime, statusText } from './autopilot.ts';
+import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, itemDoneText, questionText, runQuestionText, resumeTime, statusText } from './autopilot.ts';
 import type { AutopilotAction, AutopilotEntry, AutopilotOptions, AutopilotQuestion, AutopilotState } from './autopilot.ts';
 import { TelegramBridge } from './telegram.ts';
 import type { TelegramSettings } from './telegram.ts';
@@ -59,7 +59,7 @@ interface ActiveRun {
   project: string;
   request: string;
   controller: AbortController;
-  pending: { question: UserQuestion; resolve(answer: string): void } | null;
+  pending: { question: UserQuestion; resolve(answer: string): void; id?: string } | null;
 }
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
@@ -154,7 +154,12 @@ export function createServer(options: ServerOptions): LocalServer {
       const done = (answer: string): void => { if (active) active.pending = null; resolve(answer); };
       if (controller.signal.aborted) return done('');
       controller.signal.addEventListener('abort', () => done(''), { once: true });
-      if (active) active.pending = { question, resolve: done };
+      if (active) {
+        const id = `run${active.runId}x${Date.now().toString(36)}`;
+        active.pending = { question, resolve: done, id };
+        const choices = question.options ?? [];
+        void telegram.send(runQuestionText({ project, runId: active.runId, question: redactSecrets(question.question), options: choices }, language === 'en' ? 'en' : 'ko'), choices.length ? { id, count: Math.min(choices.length, 8) } : undefined);
+      }
     });
     return new Promise<number>((resolveId, rejectId) => {
       let started = false;
@@ -188,7 +193,8 @@ export function createServer(options: ServerOptions): LocalServer {
   const telegram = new TelegramBridge({
     load: () => readMachineSettings(dir).telegram ?? null,
     save: (next: TelegramSettings | null) => { const machine = readMachineSettings(dir); if (next) machine.telegram = next; else delete machine.telegram; writeMachineSettings(dir, machine); },
-    onAnswer: (question, choice) => autopilotAnswerQuestion(question, choice, 'telegram'),
+    onAnswer: (question, choice) => (question?.startsWith('run') || (!question && active?.pending)) ? answerRunQuestion(question, choice) : autopilotAnswerQuestion(question, choice, 'telegram'),
+    onText: text => { const pending = active?.pending; if (!pending) return null; pending.resolve(text); return `보냈습니다: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`; },
     onStatus: () => { const pilot = autopilot; let titles: Record<string, string> = {}; try { if (pilot) titles = Object.fromEntries(loadTodo(pilot.project).items.map(item => [item.id, item.title])); } catch { /* titles are optional */ } return statusText(pilot, titles, pilot?.options.lang ?? 'ko'); },
     ...(options.telegramFetch ? { fetch: options.telegramFetch } : {}),
   });
@@ -335,6 +341,16 @@ export function createServer(options: ServerOptions): LocalServer {
     go();
   }
   /** A numbered answer to an open question (dashboard or Telegram); returns the reply to show. */
+  /** A Telegram number for a manual run's open question. */
+  function answerRunQuestion(id: string | null, choice: number): string {
+    const pending = active?.pending;
+    if (!pending || (id && pending.id !== id)) return '이미 답했거나 끝난 질문입니다.';
+    const options = pending.question.options ?? [];
+    const option = options[choice - 1];
+    if (!option) return options.length ? `1~${options.length} 중에서 골라 주세요.` : '이 질문은 글로 답해 주세요.';
+    pending.resolve(option);
+    return `${choice}번(${option})으로 답했습니다.`;
+  }
   function autopilotAnswerQuestion(questionId: string | null, choice: number, via: string): string {
     const pilot = autopilot;
     const ko = (pilot?.options.lang ?? 'ko') === 'ko';

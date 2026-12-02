@@ -105,6 +105,18 @@ export function canAccept(result: ResultForAccept): boolean {
 }
 
 /** The text of a question as it goes to the messenger: which item, what happened, the numbered options. */
+/** A manual run's question (plan confirmation and the like) for Telegram. */
+export function runQuestionText(input: { project: string; runId: number; question: string; options: string[] }, lang: 'en' | 'ko'): string {
+  const ko = lang === 'ko';
+  const name = input.project.split(/[\\/]/).filter(Boolean).at(-1) ?? input.project;
+  const body = input.question.length > 2800 ? `${input.question.slice(0, 2800)}\n…${ko ? ' (전체는 대시보드에서)' : ' (full text in the dashboard)'}` : input.question;
+  const options = input.options.map((option, index) => `${index + 1}. ${option}`).join('\n');
+  const hint = input.options.length
+    ? (ko ? '번호를 누르거나, 조건을 붙이려면 글로 답해 주세요.' : 'Tap a number, or reply in words to add conditions.')
+    : (ko ? '글로 답해 주세요.' : 'Reply in words.');
+  return `Agent Desk · ${name}\n${ko ? `팀이 답을 기다립니다 (실행 #${input.runId})` : `The team is waiting for you (run #${input.runId})`}\n\n${body}${options ? `\n\n${options}` : ''}\n\n${hint}`;
+}
+
 export function questionText(question: AutopilotQuestion, project: string, lang: 'en' | 'ko'): string {
   const name = project.split(/[\\/]/).filter(Boolean).at(-1) ?? project;
   const head = lang === 'ko' ? `Agent Desk · ${name}\n${question.item} ${question.title} (실행 #${question.runId})` : `Agent Desk · ${name}\n${question.item} ${question.title} (run #${question.runId})`;

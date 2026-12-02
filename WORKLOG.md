@@ -411,3 +411,13 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - A second limit on the same item does not ask again; it just waits.
 
 **Tests**: 308 passing (limit with Claude available → question → choice 1 → the same item completes).
+
+## Round 76 — Telegram: questions of runs you started too
+
+- A manual run's open question (the plan confirmation "진행 / 중지", or any question a role asks) now also goes to Telegram:
+  - "팀이 답을 기다립니다 (실행 #n)", the question (cut at 2,800 characters, "전체는 대시보드에서"), the numbered options, and buttons.
+- A tapped or typed number answers with that option. A typed sentence answers in words, like the dashboard's text box (conditions on a plan).
+- Answering in the dashboard first leaves the Telegram buttons stale; a late tap gets "이미 답했거나 끝난 질문입니다".
+- Routing: button ids `run…` go to the run; a bare number goes to the run's question if one is waiting, else to the autopilot.
+
+**Tests**: 309 passing (run question → Telegram buttons → tapping 2 answers "pg" → the run completes).

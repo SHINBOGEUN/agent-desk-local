@@ -100,6 +100,33 @@ test('bad start requests are rejected; a second run while one is active gets 409
   } finally { await server.close(); }
 });
 
+test('a manual run question also goes to Telegram; a tapped number answers it', async () => {
+  const project = tmp();
+  const runtime = new FakeRuntime({ scripts: { lead: [script([{ ask: { question: 'Which database?', options: ['sqlite', 'pg'] } }, { report: answerReport }])], builder: [] } });
+  const sent: { text: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] = [];
+  const updates: unknown[][] = [];
+  const home = tmp();
+  fs.writeFileSync(path.join(home, 'machine.json'), JSON.stringify({ telegram: { token: '1:ABCDEFGHIJKLMNOPQRSTUVWXYZ', chatId: 5 } }));
+  const server = createServer({ env: { AGENT_DESK_HOME: home }, platform: 'linux', createRuntime: () => runtime, port: 0, pollMs: 30,
+    telegramFetch: async (url, init) => {
+      const body = JSON.parse(init?.body ?? '{}');
+      if (url.endsWith('/sendMessage')) sent.push(body);
+      if (url.endsWith('/getUpdates')) { await new Promise(resolve => setTimeout(resolve, 20)); return { ok: true, json: async () => ({ ok: true, result: updates.shift() ?? [] }) }; }
+      return { ok: true, json: async () => ({ ok: true, result: {} }) };
+    } });
+  const { port, token } = await server.listen();
+  try {
+    const { runId } = JSON.parse((await call(port, 'POST', '/api/runs', { token, body: { project, request: 'Add storage', runtime: 'fake', language: 'ko' } })).body) as { runId: number };
+    await waitFor(async () => sent.some(message => /팀이 답을 기다립니다/.test(message.text)));
+    const asked = sent.find(message => /팀이 답을 기다립니다/.test(message.text))!;
+    assert.match(asked.text, new RegExp(`실행 #${runId}[\\s\\S]*Which database\\?\\n\\n1\\. sqlite\\n2\\. pg`));
+    const data = asked.reply_markup!.inline_keyboard[0]![1]!.callback_data;
+    updates.push([{ update_id: 1, callback_query: { id: 'c', data, message: { chat: { id: 5 } } } }]);
+    await waitFor(async () => (JSON.parse((await call(port, 'GET', `/api/runs/${runId}`)).body) as { run: { status: string } }).run.status === 'completed');
+    assert.ok(sent.some(message => /2번\(pg\)으로 답했습니다/.test(message.text)));
+  } finally { await server.close(); }
+});
+
 test('an answered question lets the run continue', async () => {
   const project = tmp();
   const runtime = new FakeRuntime({ scripts: { lead: [script([{ ask: { question: 'Which port?' } }, { report: answerReport }])], builder: [] } });

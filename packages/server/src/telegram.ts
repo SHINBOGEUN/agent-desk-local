@@ -30,6 +30,7 @@ export class TelegramBridge {
   readonly #save: (settings: TelegramSettings | null) => void;
   readonly #onAnswer: (question: string | null, choice: number) => string;
   readonly #onStatus: () => string;
+  readonly #onText: (text: string) => string | null;
   readonly #fetch: FetchLike;
   #offset = 0;
   #polling = false;
@@ -37,11 +38,12 @@ export class TelegramBridge {
   #error: string | null = null;
   #bot: string | null = null;
 
-  constructor(options: { load: () => TelegramSettings | null; save: (settings: TelegramSettings | null) => void; onAnswer: (question: string | null, choice: number) => string; onStatus?: () => string; fetch?: FetchLike }) {
+  constructor(options: { load: () => TelegramSettings | null; save: (settings: TelegramSettings | null) => void; onAnswer: (question: string | null, choice: number) => string; onStatus?: () => string; onText?: (text: string) => string | null; fetch?: FetchLike }) {
     this.#load = options.load;
     this.#save = options.save;
     this.#onAnswer = options.onAnswer;
     this.#onStatus = options.onStatus ?? (() => 'Agent Desk');
+    this.#onText = options.onText ?? (() => null);
     this.#fetch = options.fetch ?? (fetch as unknown as FetchLike);
   }
 
@@ -126,6 +128,9 @@ export class TelegramBridge {
     const answer = parseAnswer({ ...(update.callback_query?.data ? { data: update.callback_query.data } : {}), ...(update.message?.text ? { text: update.message.text } : {}) });
     if (update.callback_query) await this.#call('answerCallbackQuery', { callback_query_id: update.callback_query.id }).catch(() => null);
     if (!answer) {
+      // free text: an answer with conditions to a run's open question, if one is waiting
+      const reply = update.message?.text ? this.#onText(update.message.text) : null;
+      if (reply) { await this.send(reply); return; }
       if (update.message?.text) await this.send('질문에는 번호(1, 2, 3...)로 답해 주세요. 진행 상황은 "상태"라고 보내면 알려 드립니다.');
       return;
     }
