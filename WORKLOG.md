@@ -400,11 +400,14 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 
 **Tests**: 307 passing.
 
-## Round 75 — Autopilot: Claude takes over when Codex runs out mid-run
+## Round 75 — Autopilot: at a Codex limit, ask whether Claude should continue
 
-- The run-start fallback (Codex window ≥ 95% → Claude does Codex's roles) only helped new runs; a run that hit the limit mid-way made the autopilot wait for the reset even with Claude available.
-- Now on a limit failure: if a Codex window reads ≥ 95% and Claude is installed, the autopilot resumes the same run in 5 seconds (the run start switches the roles to Claude) and sends a silent Telegram line.
-- Once per item (`switched`): a second limit on the same item (Claude also out, or no switch happened) waits for the reset as before.
-- Today, with the running server: "지금 이어하기" does the same by hand.
+- The run-start fallback (Codex window ≥ 95% → Claude does Codex's roles) only helped new runs. A run that hit the limit mid-way made the autopilot wait for the reset, even with Claude available.
+- Now on a limit failure the autopilot still schedules the resume at the reset. If a Codex window reads ≥ 95% and Claude is installed, it also asks once per item (dashboard and Telegram, numbered):
+  1. Claude로 지금 이어서 하기 → resumes the same run now (the run start hands Codex's roles to Claude)
+  2. {time}까지 기다렸다가 Codex로 하기 → keeps the scheduled resume
+  3. 자동 진행 멈추기
+- No answer means it waits as before. When the run resumes (by answer, "지금 이어하기" or the reset), the open limit question is closed so it does not block the queue.
+- A second limit on the same item does not ask again; it just waits.
 
-**Tests**: 307 passing (no Claude in the test environment, so the waiting test still covers the old path).
+**Tests**: 308 passing (limit with Claude available → question → choice 1 → the same item completes).

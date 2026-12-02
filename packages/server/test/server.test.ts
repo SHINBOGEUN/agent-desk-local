@@ -489,6 +489,35 @@ test('autopilot waits for a usage limit to reset instead of stopping, and can be
   } finally { await server.close(); }
 });
 
+test('usage limit with Claude available: asks by number; "Claude now" resumes the same run at once', async () => {
+  const project = tmp();
+  fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ runtimes: { primary: 'fake' } }));
+  const claude = path.join(tmp(), 'claude');
+  fs.writeFileSync(claude, '');
+  const runtime = new FakeRuntime({ scripts: { lead: [script([{ fail: "You've hit your usage limit. [usageLimitExceeded]" }]), script([{ report: answerReport }])] } });
+  const sent: string[] = [];
+  const home = tmp();
+  fs.writeFileSync(path.join(home, 'machine.json'), JSON.stringify({ telegram: { token: '1:ABCDEFGHIJKLMNOPQRSTUVWXYZ', chatId: 5 } }));
+  const server = createServer({ env: { AGENT_DESK_HOME: home, AGENT_DESK_CLAUDE: claude }, platform: 'linux', createRuntime: () => runtime, port: 0, pollMs: 30,
+    readRateLimits: async () => ({ rateLimits: { primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3 * 3600 } } }),
+    telegramFetch: async (url, init) => { if (url.endsWith('/sendMessage')) sent.push(String((JSON.parse(init?.body ?? '{}') as { text: string }).text)); return { ok: true, json: async () => ({ ok: true, result: url.endsWith('/getUpdates') ? [] : {} }) }; } });
+  const { port, token } = await server.listen();
+  try {
+    await call(port, 'POST', '/api/project/todo', { token, body: { project, op: 'add', lang: 'ko', items: [{ title: 'A', request: 'a?' }] } });
+    await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko', commit: false } });
+    type Pilot = { state: string; questions: { id: string; answer?: number }[]; log: { item: string; status: string }[] };
+    const pilot = async (): Promise<Pilot> => (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: Pilot }).autopilot;
+    await waitFor(async () => (await pilot()).questions.length === 1);
+    assert.equal((await pilot()).state, 'waiting');
+    assert.ok(sent.some(text => /Codex 사용량이 다 되어 멈췄습니다[\s\S]*1\. Claude로 지금 이어서 하기\n2\. .*기다렸다가 Codex로 하기\n3\. 자동 진행 멈추기/.test(text)));
+    const answered = JSON.parse((await call(port, 'POST', '/api/autopilot/answer', { token, body: { choice: 1 } })).body) as { reply: string };
+    assert.match(answered.reply, /Claude로 이어서 합니다/);
+    await waitFor(async () => (await pilot()).state === 'done');
+    assert.deepEqual((await pilot()).log.map(row => [row.item, row.status]), [['T1', 'completed']]);
+  } finally { await server.close(); }
+});
+
 test('supervisor: a run that did not complete is turned into a numbered question; the answer (dashboard or Telegram) runs the chosen action', async () => {
   const project = tmp();
   fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });

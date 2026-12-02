@@ -345,6 +345,15 @@ export function createServer(options: ServerOptions): LocalServer {
     const option = question.options[choice - 1];
     if (!option) return ko ? `1~${question.options.length} 중에서 골라 주세요.` : `Pick 1 to ${question.options.length}.`;
     question.answer = choice; question.via = via;
+    if (option.action === 'claude_now' || option.action === 'wait' || option.action === 'stop') {
+      memo(pilot.project, question.item, ko ? `답: ${choice}. ${option.label}` : `Answer: ${choice}. ${option.label}`, pilot.options.lang);
+      if (option.action === 'stop') { autopilotStop(ko ? '사용량 한도에서 사용자가 멈췄습니다.' : 'Stopped by the user at the usage limit.'); return ko ? '자동 진행을 멈췄습니다.' : 'The autopilot stopped.'; }
+      if (option.action === 'wait') return ko ? `${option.label.replace('까지 기다렸다가 Codex로 하기', '')}에 이어서 합니다.` : 'Waiting for the reset.';
+      if (pilot.state !== 'waiting' || !pilot.resumeRun) return ko ? '이미 이어서 진행 중입니다.' : 'It is already running again.';
+      if (autopilotTimer) { clearTimeout(autopilotTimer); autopilotTimer = null; }
+      autopilotResume();
+      return ko ? 'Claude로 이어서 합니다. ("상태"로 확인)' : 'Claude continues now.';
+    }
     pilot.queue.push({ item: question.item, action: option.action, runId: question.runId, ...(option.request ? { request: option.request } : {}) });
     memo(pilot.project, question.item, ko ? `답: ${choice}. ${option.label}` : `Answer: ${choice}. ${option.label}`, pilot.options.lang);
     if (pilot.state === 'done' || pilot.state === 'stopped') { pilot.state = 'running'; delete pilot.reason; if (!active) autopilotTimer = setTimeout(autopilotNext, 300); }
@@ -371,24 +380,29 @@ export function createServer(options: ServerOptions): LocalServer {
         if (result.failureType === 'limit' && pilot.state === 'running') {
           void codexLimits().then(reading => {
             if (!autopilot || autopilot !== pilot || pilot.state !== 'running') return;
-            // Codex is used up but Claude is here: resume now; the run start hands Codex's roles to Claude.
-            // Once per item, so a Claude limit (or no switch) falls through to waiting.
-            const windows = reading.limits?.windows ?? [];
-            const codexFull = windows.some(window => window.usedPercent >= DEFAULT_SWITCH_AT_PERCENT);
+            const at = resumeTime(reading.limits?.windows ?? null);
+            const when = ko ? new Date(at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : new Date(at).toISOString();
+            pilot.state = 'waiting'; pilot.resumeAt = new Date(at).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
+            row.note = ko ? `사용량 한도: ${when}에 이어서 합니다.` : `Usage limit: resumes at ${when}.`;
+            autopilotTimer = setTimeout(() => autopilotResume(), at - Date.now());
+            // Codex is used up but Claude is here: ask (once per item) whether Claude should continue now.
+            // No answer means it simply waits for the reset.
+            const codexFull = (reading.limits?.windows ?? []).some(window => window.usedPercent >= DEFAULT_SWITCH_AT_PERCENT);
             const switched = pilot.switched ?? (pilot.switched = []);
             if (codexFull && !switched.includes(itemId) && locate('claude', options.env, options.platform, readMachineSettings(dir))) {
               switched.push(itemId);
-              pilot.state = 'waiting'; pilot.resumeAt = new Date(Date.now() + 5000).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
-              row.note = ko ? 'Codex 사용량이 다 되어 Claude로 이어서 합니다.' : 'Codex is used up; Claude takes over.';
-              autopilotTimer = setTimeout(() => autopilotResume(), 5000);
-              void telegram.send(ko ? `Agent Desk · Codex 사용량이 다 되어 ${itemId}를 Claude로 이어서 합니다.` : `Agent Desk · Codex is used up; Claude continues ${itemId}.`, undefined, true);
+              const question: AutopilotQuestion = {
+                id: `q${Date.now().toString(36)}`, item: itemId, title, runId: outcome.runId, askedAt: new Date().toISOString(),
+                question: ko ? `Codex 사용량이 다 되어 멈췄습니다. Claude는 아직 쓸 수 있습니다. 답이 없으면 ${when}에 Codex로 이어서 합니다.` : `Codex is used up. Claude is still available. With no answer it resumes with Codex at ${when}.`,
+                options: ko
+                  ? [{ label: 'Claude로 지금 이어서 하기', action: 'claude_now' }, { label: `${when}까지 기다렸다가 Codex로 하기`, action: 'wait' }, { label: '자동 진행 멈추기', action: 'stop' }]
+                  : [{ label: 'Continue now with Claude', action: 'claude_now' }, { label: `Wait until ${when} for Codex`, action: 'wait' }, { label: 'Stop the autopilot', action: 'stop' }],
+              };
+              pilot.questions.push(question);
+              void telegram.send(questionText(question, pilot.project, lang), { id: question.id, count: question.options.length });
               return;
             }
-            const at = resumeTime(reading.limits?.windows ?? null);
-            pilot.state = 'waiting'; pilot.resumeAt = new Date(at).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
-            row.note = ko ? `사용량 한도: ${new Date(at).toLocaleString('ko-KR')}에 이어서 합니다.` : `Usage limit: resumes at ${new Date(at).toISOString()}.`;
-            autopilotTimer = setTimeout(() => autopilotResume(), at - Date.now());
-            void telegram.send(ko ? `Agent Desk · 사용량 한도에 걸렸습니다. ${new Date(at).toLocaleString('ko-KR')}에 ${itemId}를 이어서 합니다.` : `Agent Desk · usage limit reached. Resuming ${itemId} at ${new Date(at).toISOString()}.`);
+            void telegram.send(ko ? `Agent Desk · 사용량 한도에 걸렸습니다. ${when}에 ${itemId}를 이어서 합니다.` : `Agent Desk · usage limit reached. Resuming ${itemId} at ${when}.`);
           });
           return;
         }
@@ -421,6 +435,8 @@ export function createServer(options: ServerOptions): LocalServer {
     autopilotTimer = null;
     if (!pilot || pilot.state !== 'waiting' || !pilot.resumeRun) return;
     if (active) { autopilotTimer = setTimeout(autopilotResume, 60_000); return; }
+    // the limit question (if any) is settled once the run resumes, by an answer or by the reset
+    for (const question of pilot.questions) if (question.answer === undefined && question.options.some(option => option.action === 'claude_now')) { question.answer = 2; question.via = 'reset'; }
     const { item: itemId, runId } = pilot.resumeRun;
     const item = loadTodo(pilot.project).items.find(entry => entry.id === itemId);
     pilot.state = 'running'; delete pilot.resumeAt; delete pilot.resumeRun;

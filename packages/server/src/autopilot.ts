@@ -11,7 +11,7 @@ import { cleanCommitMessage, commitMessageProblems, isSecretPath } from '#projec
  */
 export interface AutopilotOptions { commit: boolean; push: boolean; untilEnd: boolean; supervise: boolean; lang: 'en' | 'ko' }
 
-export interface AutopilotQuestion { id: string; item: string; title: string; runId: number; question: string; options: { label: string; action: 'retry' | 'accept' | 'revert' | 'skip'; request?: string }[]; askedAt: string; answer?: number; via?: string }
+export interface AutopilotQuestion { id: string; item: string; title: string; runId: number; question: string; options: { label: string; action: 'retry' | 'accept' | 'revert' | 'skip' | 'claude_now' | 'wait' | 'stop'; request?: string }[]; askedAt: string; answer?: number; via?: string }
 export interface AutopilotAction { item: string; action: 'retry' | 'accept' | 'revert' | 'skip'; request?: string; runId: number }
 export interface AutopilotEntry { item: string; title: string; runId: number | null; status: string; commit?: string; pushed?: boolean; note?: string; startedAt?: string }
 export interface AutopilotState {
@@ -22,7 +22,7 @@ export interface AutopilotState {
   /** While waiting for a usage limit to reset: when it resumes (ISO) and which run it resumes. */
   resumeAt?: string;
   resumeRun?: { item: string; runId: number };
-  /** Items whose run was already handed to Claude after Codex ran out (once per item; a second limit waits). */
+  /** Items already offered to Claude after Codex ran out (asked once per item; a second limit just waits). */
   switched?: string[];
   /** Questions only a person can answer, by number (dashboard or Telegram). */
   questions: AutopilotQuestion[];
