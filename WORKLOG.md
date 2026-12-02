@@ -342,3 +342,26 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - The help explains it.
 
 **Tests**: 297 passing (decision helpers, and a server test where two items run one after another to done with no person answering).
+
+## Round 72 — Autopilot to the end, chosen items, waiting out usage limits
+
+**Go to the end** (`untilEnd`, on by default in the form)
+- A run that does not complete (needs review, failed, interrupted, needs user) no longer stops the autopilot.
+- `leftoverNote` writes an account to the item's memo:
+  - status and the first sentence of the reason;
+  - up to 3 review findings;
+  - up to 3 unverified items;
+  - "changes left uncommitted".
+- The item stays in progress, and the next item starts.
+
+**Chosen items**
+- The form lists the open items with checkboxes (all checked, with select all / clear), and only those run.
+
+**Usage limits**
+- A run that ends with `failureType: 'limit'` puts the autopilot in `waiting`.
+- `resumeTime` reads Codex's windows: it waits until every window at 95% or more has reset, plus 2 minutes. With no reading (Claude) it checks again in 30 minutes. It is never less than a minute or more than 8 days away.
+- A timer then resumes the same run with `resumeOf`. If a manual run is active, it retries every minute.
+- The banner shows "사용량 한도 · {time}에 이어서 진행" with "지금 이어하기" and stop.
+- A server restart drops the wait: the state is in memory.
+
+**Tests**: 301 passing (memo text, resume time, a failed item that is noted while the next one runs, a limit that waits and can be stopped).

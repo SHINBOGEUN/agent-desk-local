@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime } from '#project';
 import type { NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
@@ -23,7 +23,7 @@ import { FEEDBACK_CAUSES, RunStore, redactSecrets } from '#store';
 import type { FeedbackCause, QualityRow } from '#store';
 import { qualityCsv, qualitySummary } from './quality.ts';
 import { cloneProject } from './clone.ts';
-import { afterRun, autopilotAnswer, commitFor } from './autopilot.ts';
+import { afterRun, autopilotAnswer, commitFor, leftoverNote, resumeTime } from './autopilot.ts';
 import type { AutopilotEntry, AutopilotOptions, AutopilotState } from './autopilot.ts';
 
 export interface ServerOptions {
@@ -181,9 +181,12 @@ export function createServer(options: ServerOptions): LocalServer {
 
   // ---- autopilot: the to-do list run end to end (see autopilot.ts) ----
   let autopilot: AutopilotState | null = null;
+  let autopilotTimer: ReturnType<typeof setTimeout> | null = null;
   function autopilotStop(reason: string, state: 'stopped' | 'done' = 'stopped'): void {
     if (!autopilot) return;
+    if (autopilotTimer) { clearTimeout(autopilotTimer); autopilotTimer = null; }
     autopilot.state = state; autopilot.current = null; autopilot.reason = reason;
+    delete autopilot.resumeAt; delete autopilot.resumeRun;
   }
   function autopilotNext(): void {
     const pilot = autopilot;
@@ -192,36 +195,74 @@ export function createServer(options: ServerOptions): LocalServer {
     const plan = loadTodo(pilot.project);
     const item = pilot.items.map(id => plan.items.find(entry => entry.id === id)).find(entry => entry && entry.status !== 'done' && !pilot.log.some(row => row.item === entry.id));
     if (!item) { autopilotStop(ko ? '맡긴 항목을 모두 마쳤습니다.' : 'Every item is done.', 'done'); return; }
-    pilot.current = item.id;
-    const entry: AutopilotEntry = { item: item.id, title: item.title, runId: null, status: 'running' };
-    pilot.log.push(entry);
-    startRun({ project: pilot.project, request: item.request, todoId: item.id, language: pilot.options.lang }, {
-      answer: question => autopilotAnswer(question, pilot.options.lang),
+    autopilotRun(item.id, item.title, item.request);
+  }
+  /** Runs one item (or resumes its interrupted run) and decides what comes next when it ends. */
+  function autopilotRun(itemId: string, title: string, request: string, resumeOf?: number): void {
+    const pilot = autopilot;
+    if (!pilot) return;
+    const ko = pilot.options.lang === 'ko';
+    const lang = pilot.options.lang;
+    pilot.current = itemId;
+    let entry = resumeOf ? pilot.log.find(row => row.item === itemId) : undefined;
+    if (!entry) { entry = { item: itemId, title, runId: null, status: 'running' }; pilot.log.push(entry); }
+    entry.status = 'running';
+    const row = entry;
+    startRun({ project: pilot.project, request, todoId: itemId, language: lang, ...(resumeOf ? { resumeOf } : {}) }, {
+      answer: question => autopilotAnswer(question, lang),
       onFinish: outcome => {
-        if (!outcome || !outcome.ok) { entry.status = 'failed'; autopilotStop(ko ? '실행을 시작하지 못했습니다.' : 'The run could not start.'); return; }
-        entry.status = outcome.result.status;
-        if (outcome.result.status === 'completed' && pilot.options.commit) {
-          const commit = commitFor(outcome.result as never, `${item.title}`, pilot.options.lang);
+        if (!outcome || !outcome.ok) { row.status = 'failed'; autopilotStop(ko ? '실행을 시작하지 못했습니다.' : 'The run could not start.'); return; }
+        const result = outcome.result;
+        row.status = result.status;
+        // a used-up limit: wait for the reset, then resume this same run
+        if (result.failureType === 'limit' && pilot.state === 'running') {
+          void codexLimits().then(reading => {
+            if (!autopilot || autopilot !== pilot || pilot.state !== 'running') return;
+            const at = resumeTime(reading.limits?.windows ?? null);
+            pilot.state = 'waiting'; pilot.resumeAt = new Date(at).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
+            row.note = ko ? `사용량 한도: ${new Date(at).toLocaleString('ko-KR')}에 이어서 합니다.` : `Usage limit: resumes at ${new Date(at).toISOString()}.`;
+            autopilotTimer = setTimeout(() => autopilotResume(), at - Date.now());
+          });
+          return;
+        }
+        if (result.status === 'completed' && pilot.options.commit) {
+          const commit = commitFor(result as never, title, lang);
           if (commit.files.length) {
-            if (commit.problems.length) { entry.note = commit.problems.join(' '); autopilotStop(ko ? `커밋 메시지가 규칙에 맞지 않아 멈췄습니다: ${commit.problems[0]}` : `Stopped: the commit message breaks the rules: ${commit.problems[0]}`); return; }
+            if (commit.problems.length) { row.note = commit.problems.join(' '); autopilotStop(ko ? `커밋 메시지가 규칙에 맞지 않아 멈췄습니다: ${commit.problems[0]}` : `Stopped: the commit message breaks the rules: ${commit.problems[0]}`); return; }
             const made = commitFiles(pilot.project, commit.files, commit.message);
-            if (!made.ok) { entry.note = made.output; autopilotStop(ko ? `커밋하지 못해 멈췄습니다: ${made.output.slice(0, 200)}` : `Stopped: the commit failed: ${made.output.slice(0, 200)}`); return; }
-            entry.commit = commit.message.split('\n')[0] ?? commit.message;
+            if (!made.ok) { row.note = made.output; autopilotStop(ko ? `커밋하지 못해 멈췄습니다: ${made.output.slice(0, 200)}` : `Stopped: the commit failed: ${made.output.slice(0, 200)}`); return; }
+            row.commit = commit.message.split('\n')[0] ?? commit.message;
             if (pilot.options.push) {
               const pushed = pushBranch(pilot.project);
-              entry.pushed = pushed.ok;
-              if (!pushed.ok) { entry.note = pushed.output; autopilotStop(ko ? `푸시하지 못해 멈췄습니다: ${pushed.output.slice(0, 200)}` : `Stopped: the push failed: ${pushed.output.slice(0, 200)}`); return; }
+              row.pushed = pushed.ok;
+              if (!pushed.ok) { row.note = pushed.output; autopilotStop(ko ? `푸시하지 못해 멈췄습니다: ${pushed.output.slice(0, 200)}` : `Stopped: the push failed: ${pushed.output.slice(0, 200)}`); return; }
             }
           }
+        } else if (result.status !== 'completed' && pilot.options.untilEnd) {
+          // not finished: leave an account in the item's memo and go on
+          try { appendTodoNote(pilot.project, itemId, leftoverNote(outcome.runId, result as never, lang)); writeTodoNote(pilot.project, loadTodo(pilot.project), lang); } catch { /* the log still says it */ }
+          row.note = ko ? '끝나지 않아 메모에 정리하고 다음으로 넘어갔습니다.' : 'Did not complete; noted in the memo, moved on.';
         }
-        const next = afterRun(outcome.result.status, pilot.options, pilot.state === 'stopping');
+        const next = afterRun(result.status, pilot.options, pilot.state === 'stopping');
         if (!next.go) { autopilotStop(next.reason ?? ''); return; }
-        setTimeout(autopilotNext, 500);
+        autopilotTimer = setTimeout(autopilotNext, 500);
       },
-    }).then(runId => { entry.runId = runId; }).catch(error => {
-      entry.status = 'failed';
+    }).then(runId => { row.runId = runId; }).catch(error => {
+      row.status = 'failed';
       autopilotStop(ko ? `실행을 시작하지 못해 멈췄습니다: ${error instanceof Error ? error.message : String(error)}` : `Stopped: the run could not start: ${error instanceof Error ? error.message : String(error)}`);
     });
+  }
+  /** After a usage-limit wait: resume the interrupted run of the same item. */
+  function autopilotResume(): void {
+    const pilot = autopilot;
+    autopilotTimer = null;
+    if (!pilot || pilot.state !== 'waiting' || !pilot.resumeRun) return;
+    if (active) { autopilotTimer = setTimeout(autopilotResume, 60_000); return; }
+    const { item: itemId, runId } = pilot.resumeRun;
+    const item = loadTodo(pilot.project).items.find(entry => entry.id === itemId);
+    pilot.state = 'running'; delete pilot.resumeAt; delete pilot.resumeRun;
+    if (!item) { autopilotNext(); return; }
+    autopilotRun(item.id, item.title, item.request, runId);
   }
 
   /** The plan's copy in the vault (specs/), which the roles read as a spec. A vault problem never blocks the list. */
@@ -458,18 +499,23 @@ export function createServer(options: ServerOptions): LocalServer {
       const body = await readBody(req);
       const project = projectDir(body.project);
       if (active) throw new HttpError(409, `run ${active.runId} is still active`);
-      if (autopilot && (autopilot.state === 'running' || autopilot.state === 'stopping')) throw new HttpError(409, 'autopilot is already running');
+      if (autopilot && (autopilot.state === 'running' || autopilot.state === 'stopping' || autopilot.state === 'waiting')) throw new HttpError(409, 'autopilot is already running');
       const plan = loadTodo(project);
       const wanted = Array.isArray(body.items) ? body.items.filter((id): id is string => typeof id === 'string') : plan.items.filter(item => item.status !== 'done').map(item => item.id);
       const items = plan.items.filter(item => wanted.includes(item.id) && item.status !== 'done').map(item => item.id);
       if (!items.length) throw new HttpError(400, 'no open to-do items to run');
-      const options: AutopilotOptions = { commit: body.commit !== false, push: body.push === true, continueOnReview: body.continueOnReview === true, lang: body.lang === 'ko' ? 'ko' : 'en' };
+      const options: AutopilotOptions = { commit: body.commit !== false, push: body.push === true, untilEnd: body.untilEnd === true, lang: body.lang === 'ko' ? 'ko' : 'en' };
       autopilot = { project, items, options, state: 'running', current: null, log: [], startedAt: new Date().toISOString() };
       autopilotNext();
       return send(res, 200, { autopilot });
     }
     if (method === 'POST' && p === '/api/autopilot/stop') {
       const body = await readBody(req);
+      if (autopilot?.state === 'waiting') {
+        if (body.resume === true) { if (autopilotTimer) clearTimeout(autopilotTimer); autopilotResume(); }
+        else autopilotStop(autopilot.options.lang === 'ko' ? '사용자가 멈췄습니다.' : 'Stopped by the user.');
+        return send(res, 200, { autopilot });
+      }
       if (!autopilot || autopilot.state !== 'running') return send(res, 200, { autopilot });
       const ko = autopilot.options.lang === 'ko';
       if (body.now === true && active) { autopilot.state = 'stopping'; active.controller.abort(); }

@@ -5,13 +5,17 @@
 
 import { cleanCommitMessage, commitMessageProblems, isSecretPath } from '#project';
 
-export interface AutopilotOptions { commit: boolean; push: boolean; continueOnReview: boolean; lang: 'en' | 'ko' }
+/** untilEnd: an item that does not complete gets a memo and the autopilot goes on, instead of stopping. */
+export interface AutopilotOptions { commit: boolean; push: boolean; untilEnd: boolean; lang: 'en' | 'ko' }
 export interface AutopilotEntry { item: string; title: string; runId: number | null; status: string; commit?: string; pushed?: boolean; note?: string }
 export interface AutopilotState {
   project: string;
   items: string[];
   options: AutopilotOptions;
-  state: 'running' | 'stopping' | 'stopped' | 'done';
+  state: 'running' | 'stopping' | 'waiting' | 'stopped' | 'done';
+  /** While waiting for a usage limit to reset: when it resumes (ISO) and which run it resumes. */
+  resumeAt?: string;
+  resumeRun?: { item: string; runId: number };
   current: string | null;
   log: AutopilotEntry[];
   reason?: string;
@@ -45,7 +49,30 @@ export function afterRun(status: string, options: AutopilotOptions, stopping: bo
   const ko = options.lang === 'ko';
   if (stopping) return { go: false, reason: ko ? '사용자가 멈췄습니다.' : 'Stopped by the user.' };
   if (status === 'completed') return { go: true };
-  if (status === 'needs_review' && options.continueOnReview) return { go: true };
+  if (options.untilEnd) return { go: true };
   const word = ko ? ({ needs_review: '검토 필요', failed: '실패', interrupted: '중단', needs_user: '답변 필요' } as Record<string, string>)[status] ?? status : status;
   return { go: false, reason: ko ? `실행이 "${word}"(으)로 끝나 멈췄습니다. 결과를 확인한 뒤 다시 시작하세요.` : `A run ended as "${word}"; check its result, then start again.` };
+}
+
+/** The memo an item gets when its run did not complete and the autopilot went on. */
+export function leftoverNote(runId: number, result: { status: string; reason?: string; unverified?: string[]; review?: { blocking?: { reason: string }[] } }, lang: 'en' | 'ko'): string {
+  const ko = lang === 'ko';
+  const word = ko ? ({ needs_review: '검토 필요', failed: '실패', interrupted: '중단', needs_user: '답변 필요' } as Record<string, string>)[result.status] ?? result.status : result.status;
+  const first = (text: string): string => { const flat = text.replace(/\s+/g, ' ').trim(); const cut = /^(.{20,}?[.!?。])(\s|$)/.exec(flat)?.[1] ?? flat; return cut.length > 200 ? `${cut.slice(0, 199)}…` : cut; };
+  const lines = [ko ? `#${runId} 자동 진행 중 끝나지 않음 (${word}): ${first(result.reason ?? '')}` : `#${runId} did not complete during autopilot (${word}): ${first(result.reason ?? '')}`];
+  for (const finding of (result.review?.blocking ?? []).slice(0, 3)) lines.push(`- ${ko ? '리뷰' : 'review'}: ${first(finding.reason)}`);
+  for (const line of (result.unverified ?? []).slice(0, 3)) lines.push(`- ${ko ? '확인 못 함' : 'unverified'}: ${first(line)}`);
+  lines.push(ko ? '- 변경은 커밋하지 않고 그대로 두었습니다. 결과를 확인한 뒤 커밋하거나 되돌리세요.' : '- Its changes were left uncommitted; check the result, then commit or revert them.');
+  return lines.join('\n');
+}
+
+/**
+ * When to resume after a usage limit: when every Codex window that is used up has reset, plus a margin.
+ * Unknown limits (Claude, or no reading) are checked again in 30 minutes. Never more than 8 days ahead.
+ */
+export function resumeTime(windows: { usedPercent: number; resetsAt: number | null }[] | null, now = Date.now()): number {
+  const marginMs = 2 * 60_000;
+  const full = (windows ?? []).filter(window => window.usedPercent >= 95 && window.resetsAt);
+  const at = full.length ? Math.max(...full.map(window => window.resetsAt! * 1000)) + marginMs : now + 30 * 60_000;
+  return Math.min(Math.max(at, now + 60_000), now + 8 * 24 * 60 * 60_000);
 }

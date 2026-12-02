@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { afterRun, autopilotAnswer, commitFor } from '../src/autopilot.ts';
 
-const options = { commit: true, push: false, continueOnReview: false, lang: 'ko' as const };
+const options = { commit: true, push: false, untilEnd: false, lang: 'ko' as const };
 
 test('autopilot answers the plan question with proceed and any other question with a safe-choice instruction', () => {
   assert.equal(autopilotAnswer({ question: '계획: ...', options: ['진행', '중지'] }, 'ko'), '진행');
@@ -22,6 +22,25 @@ test('afterRun: completed goes on; review, failure and a user stop end the autop
   assert.deepEqual(afterRun('completed', options, false), { go: true });
   assert.equal(afterRun('needs_review', options, false).go, false);
   assert.match(afterRun('needs_review', options, false).reason ?? '', /검토 필요/);
-  assert.equal(afterRun('needs_review', { ...options, continueOnReview: true }, false).go, true);
+  assert.equal(afterRun('needs_review', { ...options, untilEnd: true }, false).go, true);
   assert.match(afterRun('completed', options, true).reason ?? '', /멈췄/);
+});
+
+test('leftoverNote: a short account of a run that did not complete, for the item memo', async () => {
+  const { leftoverNote } = await import('../src/autopilot.ts');
+  const note = leftoverNote(72, { status: 'needs_review', reason: '재작업 2회 후에도 실패합니다: 다음 파일은 changedFiles에 있지만 바뀌지 않았습니다. 긴 목록', unverified: ['원격 적용 확인 못 함.'], review: { blocking: [{ reason: '모임 삭제가 실패합니다. 근거…' }] } }, 'ko');
+  assert.match(note, /^#72 자동 진행 중 끝나지 않음 \(검토 필요\): 재작업 2회 후에도 실패합니다: 다음 파일은 changedFiles에 있지만 바뀌지 않았습니다\./);
+  assert.match(note, /- 리뷰: 모임 삭제가 실패합니다\./);
+  assert.match(note, /- 확인 못 함: 원격 적용 확인 못 함\./);
+  assert.match(note, /커밋하지 않고 그대로/);
+});
+
+test('resumeTime: after every used-up Codex window resets, else in 30 minutes; never in the past or past 8 days', async () => {
+  const { resumeTime } = await import('../src/autopilot.ts');
+  const now = 1_800_000_000_000;
+  assert.equal(resumeTime([{ usedPercent: 100, resetsAt: 1_800_003_600 }, { usedPercent: 40, resetsAt: 1_800_090_000 }], now), 1_800_003_600_000 + 120_000);
+  assert.equal(resumeTime([{ usedPercent: 99, resetsAt: 1_800_003_600 }, { usedPercent: 97, resetsAt: 1_800_007_200 }], now), 1_800_007_200_000 + 120_000);
+  assert.equal(resumeTime(null, now), now + 30 * 60_000);
+  assert.equal(resumeTime([{ usedPercent: 100, resetsAt: 1 }], now), now + 60_000);
+  assert.equal(resumeTime([{ usedPercent: 100, resetsAt: 1_900_000_000 }], now), now + 8 * 24 * 60 * 60_000);
 });

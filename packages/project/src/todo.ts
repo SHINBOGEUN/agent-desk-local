@@ -183,6 +183,15 @@ export function noteRunInTodo(project: string, runId: number, lines: readonly st
   return saveTodo(project, plan);
 }
 
+/** Adds a block to an item's memo (the autopilot's account of a run that did not complete). */
+export function appendTodoNote(project: string, id: string, block: string): TodoPlan {
+  const plan = loadTodo(project);
+  const item = plan.items.find(entry => entry.id === id);
+  if (!item || !block.trim()) return plan;
+  item.note = clean(item.note ? `${item.note}\n\n${block}` : block, NOTE_MAX);
+  return saveTodo(project, plan);
+}
+
 /** The vault copy: the plan as Markdown checkboxes grouped by phase. */
 export function todoNoteText(plan: TodoPlan, lang: 'en' | 'ko'): { path: string; text: string } {
   const ko = lang === 'ko';

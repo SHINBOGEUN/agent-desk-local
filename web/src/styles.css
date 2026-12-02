@@ -880,3 +880,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ok); }
 .ap-log li { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .autopilot-banner { flex-shrink: 0; }
 .ap-log ul { max-height: 160px; overflow-y: auto; }
+.ap-items { display: grid; gap: 4px; }
+.ap-items .label { display: flex; gap: 10px; align-items: center; }
+.ap-items ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 220px; overflow-y: auto; }
+.ap-items li label { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+.autopilot-banner.state-waiting { border-left-color: var(--claude); }
+.ap-wait { color: var(--ink); }

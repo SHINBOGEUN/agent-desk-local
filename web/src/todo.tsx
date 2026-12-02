@@ -130,7 +130,7 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
                   <button className="primary" disabled={busy} onClick={() => { void start(next); }}>{next.status === 'doing' ? t('todoStartAgain') : t('todoStart')}</button>
                 </div>
               ) : <p className="todo-next">{t('todoAllDone')}</p>}
-              <AutopilotForm project={project} open={items.filter(item => item.status !== 'done').length} busy={busy} onStarted={() => { onAutopilot?.(); onClose(); }} />
+              <AutopilotForm project={project} items={items.filter(item => item.status !== 'done')} busy={busy} onStarted={() => { onAutopilot?.(); onClose(); }} />
               {groups(items).map(([phase, list]) => {
                 const doneCount = list.filter(item => item.status === 'done').length;
                 const finished = doneCount === list.length;

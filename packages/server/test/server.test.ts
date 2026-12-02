@@ -453,3 +453,38 @@ test('autopilot runs the open to-do items one after another and ends done; a pla
     assert.equal((await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko' } })).status, 400);
   } finally { await server.close(); }
 });
+
+test('autopilot until the end: a run that fails gets a memo and the next item still runs', async () => {
+  const project = tmp();
+  fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ runtimes: { primary: 'fake' } }));
+  const { server, port, token } = await start(new FakeRuntime({ scripts: { lead: [script([{ fail: 'the model broke' }]), script([{ report: answerReport }])] } }));
+  try {
+    await call(port, 'POST', '/api/project/todo', { token, body: { project, op: 'add', lang: 'ko', items: [{ title: 'A', request: 'a?' }, { title: 'B', request: 'b?' }, { title: 'C', request: 'c?' }] } });
+    const started = await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko', commit: false, untilEnd: true, items: ['T1', 'T2'] } });
+    assert.equal(started.status, 200, started.body);
+    await waitFor(async () => (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: { state: string } }).autopilot.state === 'done');
+    const pilot = (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: { log: { item: string; status: string }[] } }).autopilot;
+    assert.deepEqual(pilot.log.map(row => [row.item, row.status]), [['T1', 'failed'], ['T2', 'completed']]);
+    const todo = JSON.parse((await call(port, 'GET', `/api/project/todo?path=${encodeURIComponent(project)}`)).body) as { items: { status: string; note?: string }[] };
+    assert.deepEqual(todo.items.map(item => item.status), ['doing', 'done', 'todo']);
+    assert.match(todo.items[0]!.note ?? '', /자동 진행 중 끝나지 않음 \(실패\)/);
+  } finally { await server.close(); }
+});
+
+test('autopilot waits for a usage limit to reset instead of stopping, and can be stopped while waiting', async () => {
+  const project = tmp();
+  fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ runtimes: { primary: 'fake' } }));
+  const { server, port, token } = await start(new FakeRuntime({ scripts: { lead: [script([{ fail: "You've hit your usage limit. [usageLimitExceeded]" }])] } }));
+  try {
+    await call(port, 'POST', '/api/project/todo', { token, body: { project, op: 'add', lang: 'ko', items: [{ title: 'A', request: 'a?' }] } });
+    await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko', commit: false } });
+    await waitFor(async () => (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: { state: string } }).autopilot.state === 'waiting');
+    const waiting = (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: { resumeAt: string; resumeRun: { item: string } } }).autopilot;
+    assert.equal(waiting.resumeRun.item, 'T1');
+    assert.ok(Date.parse(waiting.resumeAt) > Date.now() + 20 * 60_000);
+    const stopped = JSON.parse((await call(port, 'POST', '/api/autopilot/stop', { token, body: {} })).body) as { autopilot: { state: string } };
+    assert.equal(stopped.autopilot.state, 'stopped');
+  } finally { await server.close(); }
+});
