@@ -14,7 +14,7 @@ import type { ReviewPolicy } from '#orchestrator';
 import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime } from '#project';
 import type { NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
-import { applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, runSupervisor, writeMachineSettings, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
+import { DEFAULT_SWITCH_AT_PERCENT, applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, runSupervisor, writeMachineSettings, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
 import type { Limits } from '#service';
 import { summarizeBench } from './bench-results.ts';
 import { pickFolderNative } from './pick-folder.ts';
@@ -371,6 +371,19 @@ export function createServer(options: ServerOptions): LocalServer {
         if (result.failureType === 'limit' && pilot.state === 'running') {
           void codexLimits().then(reading => {
             if (!autopilot || autopilot !== pilot || pilot.state !== 'running') return;
+            // Codex is used up but Claude is here: resume now; the run start hands Codex's roles to Claude.
+            // Once per item, so a Claude limit (or no switch) falls through to waiting.
+            const windows = reading.limits?.windows ?? [];
+            const codexFull = windows.some(window => window.usedPercent >= DEFAULT_SWITCH_AT_PERCENT);
+            const switched = pilot.switched ?? (pilot.switched = []);
+            if (codexFull && !switched.includes(itemId) && locate('claude', options.env, options.platform, readMachineSettings(dir))) {
+              switched.push(itemId);
+              pilot.state = 'waiting'; pilot.resumeAt = new Date(Date.now() + 5000).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
+              row.note = ko ? 'Codex 사용량이 다 되어 Claude로 이어서 합니다.' : 'Codex is used up; Claude takes over.';
+              autopilotTimer = setTimeout(() => autopilotResume(), 5000);
+              void telegram.send(ko ? `Agent Desk · Codex 사용량이 다 되어 ${itemId}를 Claude로 이어서 합니다.` : `Agent Desk · Codex is used up; Claude continues ${itemId}.`, undefined, true);
+              return;
+            }
             const at = resumeTime(reading.limits?.windows ?? null);
             pilot.state = 'waiting'; pilot.resumeAt = new Date(at).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
             row.note = ko ? `사용량 한도: ${new Date(at).toLocaleString('ko-KR')}에 이어서 합니다.` : `Usage limit: resumes at ${new Date(at).toISOString()}.`;

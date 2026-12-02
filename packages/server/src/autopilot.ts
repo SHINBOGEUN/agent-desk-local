@@ -22,6 +22,8 @@ export interface AutopilotState {
   /** While waiting for a usage limit to reset: when it resumes (ISO) and which run it resumes. */
   resumeAt?: string;
   resumeRun?: { item: string; runId: number };
+  /** Items whose run was already handed to Claude after Codex ran out (once per item; a second limit waits). */
+  switched?: string[];
   /** Questions only a person can answer, by number (dashboard or Telegram). */
   questions: AutopilotQuestion[];
   /** Decided follow-ups that run before the next new item. */

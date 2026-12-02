@@ -399,3 +399,12 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - `statusText`, `itemDoneText` and `isStatusRequest` live in autopilot.ts.
 
 **Tests**: 307 passing.
+
+## Round 75 — Autopilot: Claude takes over when Codex runs out mid-run
+
+- The run-start fallback (Codex window ≥ 95% → Claude does Codex's roles) only helped new runs; a run that hit the limit mid-way made the autopilot wait for the reset even with Claude available.
+- Now on a limit failure: if a Codex window reads ≥ 95% and Claude is installed, the autopilot resumes the same run in 5 seconds (the run start switches the roles to Claude) and sends a silent Telegram line.
+- Once per item (`switched`): a second limit on the same item (Claude also out, or no switch happened) waits for the reset as before.
+- Today, with the running server: "지금 이어하기" does the same by hand.
+
+**Tests**: 307 passing (no Claude in the test environment, so the waiting test still covers the old path).
