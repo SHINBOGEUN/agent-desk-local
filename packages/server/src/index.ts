@@ -14,7 +14,7 @@ import type { ReviewPolicy } from '#orchestrator';
 import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime } from '#project';
 import type { NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
-import { applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
+import { applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, runSupervisor, writeMachineSettings, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
 import type { Limits } from '#service';
 import { summarizeBench } from './bench-results.ts';
 import { pickFolderNative } from './pick-folder.ts';
@@ -23,8 +23,10 @@ import { FEEDBACK_CAUSES, RunStore, redactSecrets } from '#store';
 import type { FeedbackCause, QualityRow } from '#store';
 import { qualityCsv, qualitySummary } from './quality.ts';
 import { cloneProject } from './clone.ts';
-import { afterRun, autopilotAnswer, commitFor, leftoverNote, resumeTime } from './autopilot.ts';
-import type { AutopilotEntry, AutopilotOptions, AutopilotState } from './autopilot.ts';
+import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, questionText, resumeTime } from './autopilot.ts';
+import type { AutopilotAction, AutopilotEntry, AutopilotOptions, AutopilotQuestion, AutopilotState } from './autopilot.ts';
+import { TelegramBridge } from './telegram.ts';
+import type { TelegramSettings } from './telegram.ts';
 
 export interface ServerOptions {
   env: NodeJS.ProcessEnv;
@@ -44,6 +46,8 @@ export interface ServerOptions {
   readRateLimits?: () => Promise<unknown>;
   /** Lists the models the Codex account can use (tests replace it). Default: "model/list" on a short-lived Codex app-server. */
   listCodexModels?: () => Promise<ModelChoice[]>;
+  /** fetch for the Telegram bridge (tests replace it). */
+  telegramFetch?: (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
 }
 
 interface ModelChoice { id: string; label: string; isDefault: boolean }
@@ -181,21 +185,169 @@ export function createServer(options: ServerOptions): LocalServer {
 
   // ---- autopilot: the to-do list run end to end (see autopilot.ts) ----
   let autopilot: AutopilotState | null = null;
+  const telegram = new TelegramBridge({
+    load: () => readMachineSettings(dir).telegram ?? null,
+    save: (next: TelegramSettings | null) => { const machine = readMachineSettings(dir); if (next) machine.telegram = next; else delete machine.telegram; writeMachineSettings(dir, machine); },
+    onAnswer: (question, choice) => autopilotAnswerQuestion(question, choice, 'telegram'),
+    ...(options.telegramFetch ? { fetch: options.telegramFetch } : {}),
+  });
   let autopilotTimer: ReturnType<typeof setTimeout> | null = null;
   function autopilotStop(reason: string, state: 'stopped' | 'done' = 'stopped'): void {
     if (!autopilot) return;
     if (autopilotTimer) { clearTimeout(autopilotTimer); autopilotTimer = null; }
     autopilot.state = state; autopilot.current = null; autopilot.reason = reason;
     delete autopilot.resumeAt; delete autopilot.resumeRun;
+    const pilot = autopilot;
+    const ko = pilot.options.lang === 'ko';
+    const done = pilot.log.filter(row => row.status === 'completed' || row.status === 'accepted').length;
+    const open = pilot.questions.filter(question => question.answer === undefined).length;
+    void telegram.send(ko ? `Agent Desk · 자동 진행 ${state === 'done' ? '완료' : '멈춤'}\n${reason}\n완료 ${done}/${pilot.items.length}${open ? ` · 답을 기다리는 질문 ${open}개` : ''}` : `Agent Desk · autopilot ${state}\n${reason}\n${done}/${pilot.items.length} done${open ? ` · ${open} question(s) waiting` : ''}`);
   }
   function autopilotNext(): void {
     const pilot = autopilot;
     if (!pilot || pilot.state !== 'running') return;
     const ko = pilot.options.lang === 'ko';
     const plan = loadTodo(pilot.project);
+    const queued = pilot.queue.shift();
+    if (queued) { autopilotAct(queued); return; }
     const item = pilot.items.map(id => plan.items.find(entry => entry.id === id)).find(entry => entry && entry.status !== 'done' && !pilot.log.some(row => row.item === entry.id));
-    if (!item) { autopilotStop(ko ? '맡긴 항목을 모두 마쳤습니다.' : 'Every item is done.', 'done'); return; }
+    if (!item) {
+      const open = pilot.questions.filter(question => question.answer === undefined).length;
+      autopilotStop(open ? (ko ? `맡긴 항목을 다 돌았습니다. 답을 기다리는 질문이 ${open}개 있습니다.` : `Every item was tried; ${open} question(s) wait for an answer.`) : (ko ? '맡긴 항목을 모두 마쳤습니다.' : 'Every item is done.'), 'done');
+      return;
+    }
     autopilotRun(item.id, item.title, item.request);
+  }
+
+  const autopilotResults = new Map<number, Awaited<ReturnType<typeof executeRun>> extends infer O ? O extends { ok: true; result: infer R } ? R : never : never>();
+  const memo = (project: string, item: string, text: string, lang: 'en' | 'ko'): void => { try { appendTodoNote(project, item, text); writeTodoNote(project, loadTodo(project), lang); } catch { /* the log still says it */ } };
+  function revertRun(project: string, runId: number): boolean {
+    const ignore = loadProject(project).config.ignore;
+    const result = revertToRestorePoint(project, path.join(dir, 'restore', String(runId)), { ...(ignore ? { ignore } : {}) });
+    return result.ok;
+  }
+  /** Commits a run's own files under the autopilot's options; false when it had to stop. */
+  function autopilotCommit(pilot: AutopilotState, title: string, result: { status: string }, row: AutopilotEntry): boolean {
+    if (!pilot.options.commit) return true;
+    const ko = pilot.options.lang === 'ko';
+    const commit = commitFor(result as never, title, pilot.options.lang);
+    if (!commit.files.length) return true;
+    if (commit.problems.length) { row.note = commit.problems.join(' '); autopilotStop(ko ? `커밋 메시지가 규칙에 맞지 않아 멈췄습니다: ${commit.problems[0]}` : `Stopped: the commit message breaks the rules: ${commit.problems[0]}`); return false; }
+    const made = commitFiles(pilot.project, commit.files, commit.message);
+    if (!made.ok) { row.note = made.output; autopilotStop(ko ? `커밋하지 못해 멈췄습니다: ${made.output.slice(0, 200)}` : `Stopped: the commit failed: ${made.output.slice(0, 200)}`); return false; }
+    row.commit = commit.message.split('\n')[0] ?? commit.message;
+    if (pilot.options.push) {
+      const pushed = pushBranch(pilot.project);
+      row.pushed = pushed.ok;
+      if (!pushed.ok) { row.note = pushed.output; autopilotStop(ko ? `푸시하지 못해 멈췄습니다: ${pushed.output.slice(0, 200)}` : `Stopped: the push failed: ${pushed.output.slice(0, 200)}`); return false; }
+    }
+    return true;
+  }
+  /** Carries out a decided follow-up (from the supervisor or the user's answer). */
+  function autopilotAct(action: AutopilotAction): void {
+    const pilot = autopilot;
+    if (!pilot) return;
+    const ko = pilot.options.lang === 'ko';
+    const lang = pilot.options.lang;
+    const item = loadTodo(pilot.project).items.find(entry => entry.id === action.item);
+    if (!item) { autopilotTimer = setTimeout(autopilotNext, 200); return; }
+    if (action.action === 'retry' && action.request) { autopilotRun(item.id, item.title, action.request); return; }
+    const row: AutopilotEntry = { item: item.id, title: item.title, runId: action.runId, status: action.action === 'accept' ? 'accepted' : action.action === 'revert' ? 'reverted' : 'skipped' };
+    pilot.log.push(row);
+    if (action.action === 'accept') {
+      try { editTodo(pilot.project, { id: item.id, status: 'done' }); } catch { /* the item may be gone */ }
+      const result = autopilotResults.get(action.runId);
+      memo(pilot.project, item.id, ko ? `#${action.runId} 받아들여 완료 처리했습니다.` : `#${action.runId} accepted as done.`, lang);
+      if (result && !autopilotCommit(pilot, item.title, result, row)) return;
+    } else if (action.action === 'revert') {
+      const ok = revertRun(pilot.project, action.runId);
+      memo(pilot.project, item.id, ok ? (ko ? `#${action.runId}의 변경을 되돌렸습니다.` : `Reverted the changes of #${action.runId}.`) : (ko ? `#${action.runId}를 되돌리지 못했습니다(복원 지점 없음).` : `Could not revert #${action.runId} (no restore point).`), lang);
+    } else {
+      memo(pilot.project, item.id, ko ? `#${action.runId} 건너뛰었습니다. 나중에 직접 확인하세요.` : `Skipped #${action.runId}; check it later.`, lang);
+    }
+    autopilotTimer = setTimeout(autopilotNext, 300);
+  }
+  /** The supervisor's call on a run that did not complete; falls back to a memo when it cannot decide. */
+  async function autopilotSupervise(itemId: string, runId: number, result: NonNullable<ReturnType<typeof autopilotResults.get>>, row: AutopilotEntry): Promise<void> {
+    const pilot = autopilot;
+    if (!pilot) return;
+    const ko = pilot.options.lang === 'ko';
+    const lang = pilot.options.lang;
+    const item = loadTodo(pilot.project).items.find(entry => entry.id === itemId);
+    const retries = pilot.retries[itemId] ?? 0;
+    const go = (): void => { if (pilot.state === 'stopping') { autopilotStop(ko ? '사용자가 멈췄습니다.' : 'Stopped by the user.'); return; } if (pilot.state === 'running') autopilotTimer = setTimeout(autopilotNext, 300); };
+    let decision: Awaited<ReturnType<typeof runSupervisor>>['decision'];
+    try {
+      const config = loadProject(pilot.project).config;
+      const kind = planRuntimes(config).assignment.verifier;
+      let command: string | undefined;
+      if (kind !== 'fake') { const found = locate(kind, options.env, options.platform, readMachineSettings(dir)); if (!found) throw new Error(`${kind} was not found`); command = found.path; }
+      const reqText = new Map((result.requirements ?? []).map(entry => [entry.id, entry.text]));
+      const supervised = await runSupervisor({
+        project: pilot.project, runtime: options.createRuntime(kind, command), language: lang,
+        summary: {
+          item: { id: itemId, title: item?.title ?? itemId, ...(item?.detail ? { detail: item.detail } : {}), request: item?.request ?? '' },
+          runId, status: result.status, reason: result.reason,
+          requirements: (result.builder?.requirements ?? []).map(entry => ({ id: entry.id, text: reqText.get(entry.id) ?? entry.id, status: entry.status, evidence: entry.evidence })),
+          blocking: (result.review?.blocking ?? []).map(finding => `${finding.reason}${finding.file ? ` (${finding.file}${finding.line ? `:${finding.line}` : ''})` : ''}`),
+          unverified: result.unverified ?? [],
+          checks: result.gates.slice(-6).map(gate => `${gate.gate} ${gate.ok ? 'ok' : gate.skipped ? 'skipped' : 'failed'}: ${gate.detail}`),
+          changedFiles: result.builder?.changedFiles ?? [], attempt: retries + 1,
+        },
+      });
+      decision = supervised.decision;
+      if (!decision) throw new Error(supervised.error ?? 'no decision');
+    } catch (error) {
+      memo(pilot.project, itemId, leftoverNote(runId, result as never, lang), lang);
+      row.note = ko ? `감독관이 판단하지 못해 메모만 남겼습니다: ${error instanceof Error ? error.message : String(error)}` : `The supervisor could not decide; noted in the memo: ${error instanceof Error ? error.message : String(error)}`;
+      go(); return;
+    }
+    if (decision.decision === 'retry' && retries >= 2) {
+      decision = { decision: 'ask', reason: decision.reason, question: ko ? `${item?.title ?? itemId}을(를) 두 번 다시 시켰지만 끝나지 않았습니다. 어떻게 할까요?` : `${item?.title ?? itemId} was retried twice and still did not complete. What next?`,
+        options: [{ label: ko ? '한 번 더 시키기' : 'Try once more', action: 'retry', request: decision.request }, { label: ko ? '건너뛰고 다음으로 (변경은 그대로)' : 'Skip it, keep the changes', action: 'skip' }, { label: ko ? '이번 변경 되돌리기' : 'Revert this change', action: 'revert' }] };
+    }
+    if (decision.decision === 'accept' && !canAccept(result as never)) {
+      decision = { decision: 'ask', reason: decision.reason, question: ko ? `감독관은 완료로 보지만 하네스 검사가 동의하지 않습니다. 어떻게 할까요?` : 'The supervisor sees it as done but the harness checks disagree. What next?',
+        options: [{ label: ko ? '완료로 받아들이고 커밋' : 'Accept as done and commit', action: 'accept' }, { label: ko ? '건너뛰기 (변경은 그대로)' : 'Skip, keep the changes', action: 'skip' }, { label: ko ? '되돌리기' : 'Revert', action: 'revert' }] };
+    }
+    const why = `${ko ? '감독관' : 'Supervisor'}: ${decision.reason}`;
+    if (decision.decision === 'retry') {
+      pilot.retries[itemId] = retries + 1;
+      memo(pilot.project, itemId, `#${runId} ${why}\n${ko ? '→ 다시 시킵니다' : '→ retrying'}: ${decision.request.slice(0, 300)}`, lang);
+      row.note = ko ? '감독관이 다시 시키기로 했습니다.' : 'The supervisor retries it.';
+      pilot.queue.unshift({ item: itemId, action: 'retry', request: decision.request, runId });
+    } else if (decision.decision === 'accept') {
+      row.note = ko ? '감독관이 완료로 받아들였습니다.' : 'The supervisor accepted it.';
+      memo(pilot.project, itemId, `#${runId} ${why}`, lang);
+      pilot.queue.unshift({ item: itemId, action: 'accept', runId });
+    } else if (decision.decision === 'revert') {
+      row.note = ko ? '감독관이 되돌리기로 했습니다.' : 'The supervisor reverts it.';
+      memo(pilot.project, itemId, `#${runId} ${why}`, lang);
+      pilot.queue.unshift({ item: itemId, action: 'revert', runId });
+    } else {
+      const question: AutopilotQuestion = { id: `q${Date.now().toString(36)}`, item: itemId, title: item?.title ?? itemId, runId, question: decision.question, options: decision.options, askedAt: new Date().toISOString() };
+      pilot.questions.push(question);
+      row.note = ko ? '사용자에게 물었습니다. 다른 항목은 계속합니다.' : 'Asked the user; other items go on.';
+      memo(pilot.project, itemId, `#${runId} ${why}\n${ko ? '질문' : 'Question'}: ${decision.question}\n${decision.options.map((option, index) => `${index + 1}. ${option.label}`).join('\n')}`, lang);
+      void telegram.send(questionText(question, pilot.project, lang), { id: question.id, count: question.options.length });
+    }
+    go();
+  }
+  /** A numbered answer to an open question (dashboard or Telegram); returns the reply to show. */
+  function autopilotAnswerQuestion(questionId: string | null, choice: number, via: string): string {
+    const pilot = autopilot;
+    const ko = (pilot?.options.lang ?? 'ko') === 'ko';
+    const open = pilot?.questions.filter(question => question.answer === undefined) ?? [];
+    const question = questionId ? pilot?.questions.find(entry => entry.id === questionId) : open.at(-1);
+    if (!pilot || !question) return ko ? '답을 기다리는 질문이 없습니다.' : 'No question is waiting.';
+    if (question.answer !== undefined) return ko ? `이미 ${question.answer}번으로 답한 질문입니다.` : `Already answered with ${question.answer}.`;
+    const option = question.options[choice - 1];
+    if (!option) return ko ? `1~${question.options.length} 중에서 골라 주세요.` : `Pick 1 to ${question.options.length}.`;
+    question.answer = choice; question.via = via;
+    pilot.queue.push({ item: question.item, action: option.action, runId: question.runId, ...(option.request ? { request: option.request } : {}) });
+    memo(pilot.project, question.item, ko ? `답: ${choice}. ${option.label}` : `Answer: ${choice}. ${option.label}`, pilot.options.lang);
+    if (pilot.state === 'done' || pilot.state === 'stopped') { pilot.state = 'running'; delete pilot.reason; if (!active) autopilotTimer = setTimeout(autopilotNext, 300); }
+    return ko ? `${choice}번(${option.label})으로 진행합니다.` : `Going with ${choice} (${option.label}).`;
   }
   /** Runs one item (or resumes its interrupted run) and decides what comes next when it ends. */
   function autopilotRun(itemId: string, title: string, request: string, resumeOf?: number): void {
@@ -222,23 +374,19 @@ export function createServer(options: ServerOptions): LocalServer {
             pilot.state = 'waiting'; pilot.resumeAt = new Date(at).toISOString(); pilot.resumeRun = { item: itemId, runId: outcome.runId };
             row.note = ko ? `사용량 한도: ${new Date(at).toLocaleString('ko-KR')}에 이어서 합니다.` : `Usage limit: resumes at ${new Date(at).toISOString()}.`;
             autopilotTimer = setTimeout(() => autopilotResume(), at - Date.now());
+            void telegram.send(ko ? `Agent Desk · 사용량 한도에 걸렸습니다. ${new Date(at).toLocaleString('ko-KR')}에 ${itemId}를 이어서 합니다.` : `Agent Desk · usage limit reached. Resuming ${itemId} at ${new Date(at).toISOString()}.`);
           });
           return;
         }
-        if (result.status === 'completed' && pilot.options.commit) {
-          const commit = commitFor(result as never, title, lang);
-          if (commit.files.length) {
-            if (commit.problems.length) { row.note = commit.problems.join(' '); autopilotStop(ko ? `커밋 메시지가 규칙에 맞지 않아 멈췄습니다: ${commit.problems[0]}` : `Stopped: the commit message breaks the rules: ${commit.problems[0]}`); return; }
-            const made = commitFiles(pilot.project, commit.files, commit.message);
-            if (!made.ok) { row.note = made.output; autopilotStop(ko ? `커밋하지 못해 멈췄습니다: ${made.output.slice(0, 200)}` : `Stopped: the commit failed: ${made.output.slice(0, 200)}`); return; }
-            row.commit = commit.message.split('\n')[0] ?? commit.message;
-            if (pilot.options.push) {
-              const pushed = pushBranch(pilot.project);
-              row.pushed = pushed.ok;
-              if (!pushed.ok) { row.note = pushed.output; autopilotStop(ko ? `푸시하지 못해 멈췄습니다: ${pushed.output.slice(0, 200)}` : `Stopped: the push failed: ${pushed.output.slice(0, 200)}`); return; }
-            }
-          }
-        } else if (result.status !== 'completed' && pilot.options.untilEnd) {
+        if (result.status === 'completed') {
+          if (!autopilotCommit(pilot, title, result, row)) return;
+        } else if (pilot.options.supervise && pilot.state === 'running') {
+          // not finished: the supervisor decides (retry, accept, revert, or ask the user) and the loop goes on
+          autopilotResults.set(outcome.runId, result);
+          row.note = ko ? '감독관이 판단하는 중입니다.' : 'The supervisor is deciding.';
+          void autopilotSupervise(itemId, outcome.runId, result, row);
+          return;
+        } else if (pilot.options.untilEnd) {
           // not finished: leave an account in the item's memo and go on
           try { appendTodoNote(pilot.project, itemId, leftoverNote(outcome.runId, result as never, lang)); writeTodoNote(pilot.project, loadTodo(pilot.project), lang); } catch { /* the log still says it */ }
           row.note = ko ? '끝나지 않아 메모에 정리하고 다음으로 넘어갔습니다.' : 'Did not complete; noted in the memo, moved on.';
@@ -495,6 +643,21 @@ export function createServer(options: ServerOptions): LocalServer {
       return send(res, 200, { written: writeDraft(project, draft), rationale: draft.rationale });
     }
     if (method === 'GET' && p === '/api/autopilot') return send(res, 200, { autopilot });
+    if (method === 'POST' && p === '/api/autopilot/answer') {
+      const body = await readBody(req);
+      const choice = Number(body.choice);
+      if (!Number.isInteger(choice) || choice < 1) throw new HttpError(400, 'choice must be a number from 1');
+      const reply = autopilotAnswerQuestion(typeof body.question === 'string' ? body.question : null, choice, 'dashboard');
+      return send(res, 200, { reply, autopilot });
+    }
+    if (method === 'GET' && p === '/api/telegram') return send(res, 200, telegram.status());
+    if (method === 'POST' && p === '/api/telegram') {
+      const body = await readBody(req);
+      if (body.remove === true) { telegram.remove(); return send(res, 200, telegram.status()); }
+      if (body.test === true) { const ok = await telegram.send('Agent Desk 알림 시험입니다. 이 메시지가 보이면 연결된 것입니다.'); return send(res, ok ? 200 : 422, { ...telegram.status(), ok }); }
+      if (typeof body.token !== 'string') throw new HttpError(400, 'token is required');
+      try { return send(res, 200, await telegram.configure(body.token)); } catch (error) { throw new HttpError(422, error instanceof Error ? error.message : String(error)); }
+    }
     if (method === 'POST' && p === '/api/autopilot/start') {
       const body = await readBody(req);
       const project = projectDir(body.project);
@@ -504,8 +667,8 @@ export function createServer(options: ServerOptions): LocalServer {
       const wanted = Array.isArray(body.items) ? body.items.filter((id): id is string => typeof id === 'string') : plan.items.filter(item => item.status !== 'done').map(item => item.id);
       const items = plan.items.filter(item => wanted.includes(item.id) && item.status !== 'done').map(item => item.id);
       if (!items.length) throw new HttpError(400, 'no open to-do items to run');
-      const options: AutopilotOptions = { commit: body.commit !== false, push: body.push === true, untilEnd: body.untilEnd === true, lang: body.lang === 'ko' ? 'ko' : 'en' };
-      autopilot = { project, items, options, state: 'running', current: null, log: [], startedAt: new Date().toISOString() };
+      const options: AutopilotOptions = { commit: body.commit !== false, push: body.push === true, untilEnd: body.untilEnd === true, supervise: body.supervise !== false, lang: body.lang === 'ko' ? 'ko' : 'en' };
+      autopilot = { project, items, options, state: 'running', current: null, log: [], questions: [], queue: [], retries: {}, startedAt: new Date().toISOString() };
       autopilotNext();
       return send(res, 200, { autopilot });
     }
@@ -852,9 +1015,12 @@ export function createServer(options: ServerOptions): LocalServer {
         host = `127.0.0.1:${port}`;
         origin = `http://${host}`;
         resolve({ port, token });
+        telegram.start();
       });
     }),
     close: () => new Promise(resolve => {
+      telegram.stop();
+      if (autopilotTimer) clearTimeout(autopilotTimer);
       active?.controller.abort();
       for (const stream of streams) stream.end();
       server.close(() => resolve());

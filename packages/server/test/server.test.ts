@@ -488,3 +488,41 @@ test('autopilot waits for a usage limit to reset instead of stopping, and can be
     assert.equal(stopped.autopilot.state, 'stopped');
   } finally { await server.close(); }
 });
+
+test('supervisor: a run that did not complete is turned into a numbered question; the answer (dashboard or Telegram) runs the chosen action', async () => {
+  const project = tmp();
+  fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ runtimes: { primary: 'fake' } }));
+  const ask = { decision: 'ask', reason: '제품 결정이 필요합니다', question: '정산 중 수정은 막을까요, 무효화할까요?', options: [{ label: '무효화 (추천)', action: 'retry', request: '무효화 규칙으로 고쳐줘' }, { label: '건너뛰기', action: 'skip' }] };
+  const runtime = new FakeRuntime({ scripts: {
+    lead: [script([{ fail: 'the model broke' }]), script([{ report: answerReport }]), script([{ report: answerReport }])],
+    verifier: [script([{ report: ask }])],
+  } });
+  const sent: string[] = [];
+  const home = tmp();
+  fs.writeFileSync(path.join(home, 'machine.json'), JSON.stringify({ telegram: { token: '1:ABCDEFGHIJKLMNOPQRSTUVWXYZ', chatId: 5 } }));
+  const server = createServer({ env: { AGENT_DESK_HOME: home }, platform: 'linux', createRuntime: () => runtime, port: 0, pollMs: 30,
+    telegramFetch: async (url, init) => { if (url.endsWith('/sendMessage')) sent.push(String((JSON.parse(init?.body ?? '{}') as { text: string }).text)); return { ok: true, json: async () => ({ ok: true, result: url.endsWith('/getUpdates') ? [] : {} }) }; } });
+  const { port, token } = await server.listen();
+  try {
+    await call(port, 'POST', '/api/project/todo', { token, body: { project, op: 'add', lang: 'ko', items: [{ title: '정산', request: 'a?' }, { title: '다음', request: 'b?' }] } });
+    await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko', commit: false } });
+    type Pilot = { state: string; questions: { id: string; answer?: number }[]; log: { item: string; status: string }[] };
+    const pilot = async (): Promise<Pilot> => (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: Pilot }).autopilot;
+    await waitFor(async () => (await pilot()).state === 'done');
+    const asked = await pilot();
+    assert.equal(asked.questions.length, 1);
+    assert.deepEqual(asked.log.map(row => [row.item, row.status]), [['T1', 'failed'], ['T2', 'completed']]);
+    assert.ok(sent.some(text => /정산 중 수정은 막을까요, 무효화할까요\?\n\n1\. 무효화 \(추천\)\n2\. 건너뛰기/.test(text)));
+    const answered = JSON.parse((await call(port, 'POST', '/api/autopilot/answer', { token, body: { choice: 1 } })).body) as { reply: string };
+    assert.match(answered.reply, /1번\(무효화 \(추천\)\)으로 진행합니다/);
+    await waitFor(async () => { const now = await pilot(); return now.state === 'done' && now.log.length === 3; });
+    const after = await pilot();
+    assert.deepEqual(after.log.map(row => [row.item, row.status]), [['T1', 'failed'], ['T2', 'completed'], ['T1', 'completed']]);
+    assert.equal(after.questions[0]!.answer, 1);
+    const todo = JSON.parse((await call(port, 'GET', `/api/project/todo?path=${encodeURIComponent(project)}`)).body) as { items: { status: string; note?: string }[] };
+    assert.deepEqual(todo.items.map(item => item.status), ['done', 'done']);
+    assert.match(todo.items[0]!.note ?? '', /질문: 정산 중 수정은[\s\S]*답: 1\. 무효화/);
+    assert.ok(sent.some(text => /자동 진행 완료/.test(text)));
+  } finally { await server.close(); }
+});

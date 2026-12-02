@@ -25,6 +25,9 @@ export function AutopilotForm({ project, items, busy, onStarted }: { project: st
   const [commit, setCommit] = useState(true);
   const [push, setPush] = useState(true);
   const [untilEnd, setUntilEnd] = useState(true);
+  const [supervise, setSupervise] = useState(true);
+  const [linked, setLinked] = useState<boolean | null>(null);
+  useEffect(() => { if (shown) api.telegram().then(status => setLinked(status.linked)).catch(() => setLinked(null)); }, [shown]);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const chosen = items.filter(item => picked[item.id] ?? true).map(item => item.id);
   const open = items.length;
@@ -34,7 +37,7 @@ export function AutopilotForm({ project, items, busy, onStarted }: { project: st
   if (!open) return null;
   const start = async (): Promise<void> => {
     setError('');
-    try { await api.autopilotStart({ project, items: chosen, commit, push: commit && push, untilEnd, lang }); onStarted(); }
+    try { await api.autopilotStart({ project, items: chosen, commit, push: commit && push, untilEnd, supervise, lang }); onStarted(); }
     catch (caught) { setError(caught instanceof ApiError && caught.details.length ? caught.details.join(' ') : errorText(caught)); }
   };
   return (
@@ -44,7 +47,8 @@ export function AutopilotForm({ project, items, busy, onStarted }: { project: st
           <p className="muted small">{t('apHint')}</p>
           <label><input type="checkbox" checked={commit} onChange={event => setCommit(event.target.checked)} />{t('apCommit')}</label>
           <label className={commit ? '' : 'muted'}><input type="checkbox" disabled={!commit} checked={commit && push} onChange={event => setPush(event.target.checked)} />{t('apPush')}</label>
-          <label><input type="checkbox" checked={untilEnd} onChange={event => setUntilEnd(event.target.checked)} />{t('apUntilEnd')}</label>
+          <label><input type="checkbox" checked={supervise} onChange={event => setSupervise(event.target.checked)} />{t('apSupervise')}</label>
+          {supervise ? <p className="muted small">{linked ? t('apSuperviseLinked') : t('apSuperviseNoLink')}</p> : <label><input type="checkbox" checked={untilEnd} onChange={event => setUntilEnd(event.target.checked)} />{t('apUntilEnd')}</label>}
           <p className="muted small">{t('apLimitNote')}</p>
           <div className="ap-items">
             <div className="label">{t('apItems', { n: chosen.length, total: items.length })}<button className="link" onClick={() => setPicked(Object.fromEntries(items.map(item => [item.id, chosen.length !== items.length])))}>{chosen.length === items.length ? t('apNone') : t('apAll')}</button></div>
@@ -67,7 +71,8 @@ export function AutopilotForm({ project, items, busy, onStarted }: { project: st
 export function AutopilotBanner({ pilot, project, onChanged, onOpenRun }: { pilot: Autopilot | null; project: string; onChanged: () => void; onOpenRun: (id: number) => void }) {
   const { t, lang } = useI18n();
   const [hidden, setHidden] = useState<string | null>(null);
-  if (!pilot || !sameProject(pilot.project, project) || hidden === pilot.startedAt) return null;
+  const waitingQuestions = pilot?.questions?.filter(question => question.answer === undefined).length ?? 0;
+  if (!pilot || !sameProject(pilot.project, project) || (hidden === pilot.startedAt && !waitingQuestions)) return null;
   const live = pilot.state === 'running' || pilot.state === 'stopping' || pilot.state === 'waiting';
   const waiting = pilot.state === 'waiting';
   const done = pilot.log.filter(row => row.status === 'completed').length;
@@ -86,6 +91,15 @@ export function AutopilotBanner({ pilot, project, onChanged, onOpenRun }: { pilo
         {live ? <button className="small ghost danger" onClick={() => { void stop(true); }}>{t('apStopNow')}</button> : <button className="small ghost" onClick={() => setHidden(pilot.startedAt)}>{t('close')}</button>}
       </div>
       {!live && pilot.reason ? <p className="ap-reason">{pilot.reason}</p> : null}
+      {pilot.questions.filter(question => question.answer === undefined).map(question => (
+        <div key={question.id} className="ap-question">
+          <div className="ap-q-head"><span className="todo-id">{question.item}</span> {question.title} <button className="link" onClick={() => onOpenRun(question.runId)}>#{question.runId}</button></div>
+          <p>{question.question}</p>
+          <div className="ap-q-options">{question.options.map((option, index) => (
+            <button key={index} className={index === 0 ? 'small primary' : 'small'} onClick={() => { void api.autopilotAnswer(question.id, index + 1).then(onChanged); }}><b>{index + 1}</b> {option.label}</button>
+          ))}</div>
+        </div>
+      ))}
       {pilot.log.length ? (
         <details className="ap-log"><summary>{t('apLog', { n: pilot.log.length })}</summary>
           <ul>{pilot.log.map(row => (

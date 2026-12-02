@@ -15,6 +15,7 @@ import { TodoPanel, useTodo } from './todo.tsx';
 import { AutopilotBanner, useAutopilot } from './autopilot.tsx';
 import { CommitDialog } from './commit.tsx';
 import { HelpPanel } from './help.tsx';
+import { TelegramButton } from './telegram.tsx';
 import { Md, plainFirst } from './md.tsx';
 
 /** Set when a project was just imported with "survey right after": the run view starts the survey once. */
@@ -572,6 +573,7 @@ function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onF
         {tabs.map(([id, key]) => <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => onTab(id)}>{t(key)}</button>)}
       </nav>
       <div className="topbar-side">
+        <TelegramButton />
         <HelpButton />
         <UsageInline />
         <span className="lang" role="group" aria-label={t('language')}>

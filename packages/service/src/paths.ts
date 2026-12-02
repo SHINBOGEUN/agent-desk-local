@@ -14,6 +14,8 @@ export function dataDirectory(env: NodeJS.ProcessEnv, platform: NodeJS.Platform 
 export interface MachineSettings {
   codex?: { path: string; version?: string; checkedAt: string };
   claude?: { path: string; version?: string; checkedAt: string };
+  /** The Telegram bot the autopilot asks through (token, the linked chat, the one-time link code). */
+  telegram?: { token: string; chatId?: number; linkCode?: string };
 }
 
 export function readMachineSettings(dir: string): MachineSettings {

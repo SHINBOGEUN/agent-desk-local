@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { afterRun, autopilotAnswer, commitFor } from '../src/autopilot.ts';
 
-const options = { commit: true, push: false, untilEnd: false, lang: 'ko' as const };
+const options = { commit: true, push: false, untilEnd: false, supervise: false, lang: 'ko' as const };
 
 test('autopilot answers the plan question with proceed and any other question with a safe-choice instruction', () => {
   assert.equal(autopilotAnswer({ question: '계획: ...', options: ['진행', '중지'] }, 'ko'), '진행');

@@ -365,3 +365,24 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - A server restart drops the wait: the state is in memory.
 
 **Tests**: 301 passing (memo text, resume time, a failed item that is noted while the next one runs, a limit that waits and can be stopped).
+
+## Round 73 — Supervisor and Telegram: ask the person only when needed, as numbered choices
+
+**Supervisor** (`packages/service/src/supervisor.ts`)
+- When an autopilot item ends needs_review, failed or interrupted, a read-only verifier session reads the run summary and decides: retry (with a note), accept, revert, or ask.
+- An ask carries 2–4 numbered options, each mapped to retry / accept / revert / skip.
+- Guards: at most 2 retries per item, then it must ask; accept is allowed only when `canAccept` passes (no failed checks); otherwise it becomes an ask.
+- The decision and reason go into the to-do memo.
+
+**Questions**
+- Open questions wait in the autopilot state. The autopilot runs the other items, then stops with "질문 n개".
+- Answering (dashboard buttons or Telegram) queues the chosen action and restarts the autopilot if it had stopped.
+- `POST /api/autopilot/answer {question, choice}`.
+
+**Telegram** (`packages/server/src/telegram.ts`)
+- Long polling, no webhook or public address. Bot token in machine.json only.
+- Linking: a one-time code; only the chat that sends it is accepted, other chats are ignored.
+- Questions arrive with inline number buttons (or type the number). Also sends done / stopped / waiting-for-limit notices.
+- Dashboard: a "텔레그램" button in the top bar (token → code → linked, test, unlink); the autopilot form gets "감독관" (default on).
+
+**Tests**: 306 passing (decision parsing, supervisor ask → answer → retry completes, Telegram link and answer with a fake fetch).
