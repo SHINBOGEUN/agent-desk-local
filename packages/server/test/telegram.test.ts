@@ -23,7 +23,7 @@ test('bridge: a bad token is refused; the chat that sends the code links; only t
     if (method === 'getUpdates') return { ok: true, json: async () => ({ ok: true, result: updates.shift() ?? [] }) };
     return { ok: true, json: async () => ({ ok: true, result: true }) };
   };
-  const bridge = new TelegramBridge({ load: () => settings, save: next => { settings = next; }, onAnswer: (question, choice) => { answers.push([question, choice]); return `받았습니다: ${choice}`; }, fetch: fetchFake });
+  const bridge = new TelegramBridge({ load: () => settings, save: next => { settings = next; }, onAnswer: (question, choice) => { answers.push([question, choice]); return `받았습니다: ${choice}`; }, onStatus: () => '진행 현황', fetch: fetchFake });
   await assert.rejects(bridge.configure('nope'), /bot token/);
   const status = await bridge.configure('123456:ABCDEFGHIJKLMNOPQRSTUVWX');
   bridge.stop();
@@ -41,4 +41,12 @@ test('bridge: a bad token is refused; the chat that sends the code links; only t
   await bridge.poll(0);
   assert.deepEqual(answers, [['a1', 2], [null, 1]]);
   assert.match(String(sent.at(-1)!.text), /받았습니다: 1/);
+  updates.push([{ update_id: 6, message: { chat: { id: 7 }, text: '상태' } }, { update_id: 7, message: { chat: { id: 99 }, text: '상태' } }]);
+  const before = sent.length;
+  await bridge.poll(0);
+  assert.equal(sent.length, before + 1);
+  assert.equal(sent.at(-1)!.text, '진행 현황');
+  assert.equal(answers.length, 2);
+  await bridge.send('조용히', undefined, true);
+  assert.equal(sent.at(-1)!.disable_notification, true);
 });

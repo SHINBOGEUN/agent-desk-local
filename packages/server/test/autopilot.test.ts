@@ -44,3 +44,29 @@ test('resumeTime: after every used-up Codex window resets, else in 30 minutes; n
   assert.equal(resumeTime([{ usedPercent: 100, resetsAt: 1 }], now), now + 60_000);
   assert.equal(resumeTime([{ usedPercent: 100, resetsAt: 1_900_000_000 }], now), now + 8 * 24 * 60 * 60_000);
 });
+
+test('statusText: state, count, current item with minutes, a mark per item, waiting questions', async () => {
+  const { statusText, itemDoneText, isStatusRequest } = await import('../src/autopilot.ts');
+  const now = Date.parse('2026-12-02T06:00:00Z');
+  const pilot = {
+    project: 'D:/work/MOYEOGO', items: ['T1', 'T2', 'T3'], options: { commit: true, push: false, untilEnd: true, supervise: true, lang: 'ko' as const },
+    state: 'running' as const, questions: [{ id: 'q1', item: 'T2', title: 'B', runId: 5, question: '?', options: [], askedAt: '' }], queue: [], retries: {},
+    current: 'T3', startedAt: '',
+    log: [
+      { item: 'T1', title: '로그인', runId: 4, status: 'completed', commit: 'abcdef123' },
+      { item: 'T2', title: 'B', runId: 5, status: 'needs_review' },
+      { item: 'T3', title: '지도', runId: 6, status: 'running', startedAt: '2026-12-02T05:48:00Z' },
+    ],
+  };
+  const text = statusText(pilot as never, {}, 'ko', now);
+  assert.match(text, /MOYEOGO/);
+  assert.match(text, /진행 중 · 완료 1\/3/);
+  assert.match(text, /지금: T3 지도 \(#6\) · 12분째/);
+  assert.match(text, /✅ T1 로그인 · abcdef1/);
+  assert.match(text, /⚠️ T2 B/);
+  assert.match(text, /질문 1개/);
+  assert.match(statusText(null, {}, 'ko'), /없습니다/);
+  assert.match(itemDoneText({ item: 'T1', title: '로그인', runId: 4, status: 'completed' }, 1, 3, 'ko'), /✅ T1 로그인 · 완료 \(#4\)\n완료 1\/3/);
+  for (const ask of ['상태', '/status', '진행상황?', ' 현황 ']) assert.ok(isStatusRequest(ask), ask);
+  for (const other of ['1', '상태 좀 바꿔', 'hello']) assert.ok(!isStatusRequest(other), other);
+});

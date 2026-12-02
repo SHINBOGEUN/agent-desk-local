@@ -386,3 +386,16 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - Dashboard: a "텔레그램" button in the top bar (token → code → linked, test, unlink); the autopilot form gets "감독관" (default on).
 
 **Tests**: 306 passing (decision parsing, supervisor ask → answer → retry completes, Telegram link and answer with a fake fetch).
+
+## Round 74 — Telegram: progress on request and per item
+
+- Send "상태" (also "진행", "진행상황", "현황", "/status") to the bot and it replies with:
+  - the state and the count done;
+  - the current item with its run number and minutes so far;
+  - one line per chosen item with a mark (✅ ⏳ ⚠️ ❌ ⏸ ↩️ ⏭ ▫️) and the commit;
+  - the waiting time for a limit, and the number of open questions.
+- When an item ends, one silent line (`disable_notification`) arrives: mark, item, status, run, done n/total. Questions and done/stopped notices still ring.
+- Entries now record `startedAt`.
+- `statusText`, `itemDoneText` and `isStatusRequest` live in autopilot.ts.
+
+**Tests**: 307 passing.

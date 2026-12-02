@@ -23,7 +23,7 @@ import { FEEDBACK_CAUSES, RunStore, redactSecrets } from '#store';
 import type { FeedbackCause, QualityRow } from '#store';
 import { qualityCsv, qualitySummary } from './quality.ts';
 import { cloneProject } from './clone.ts';
-import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, questionText, resumeTime } from './autopilot.ts';
+import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, itemDoneText, questionText, resumeTime, statusText } from './autopilot.ts';
 import type { AutopilotAction, AutopilotEntry, AutopilotOptions, AutopilotQuestion, AutopilotState } from './autopilot.ts';
 import { TelegramBridge } from './telegram.ts';
 import type { TelegramSettings } from './telegram.ts';
@@ -189,6 +189,7 @@ export function createServer(options: ServerOptions): LocalServer {
     load: () => readMachineSettings(dir).telegram ?? null,
     save: (next: TelegramSettings | null) => { const machine = readMachineSettings(dir); if (next) machine.telegram = next; else delete machine.telegram; writeMachineSettings(dir, machine); },
     onAnswer: (question, choice) => autopilotAnswerQuestion(question, choice, 'telegram'),
+    onStatus: () => { const pilot = autopilot; let titles: Record<string, string> = {}; try { if (pilot) titles = Object.fromEntries(loadTodo(pilot.project).items.map(item => [item.id, item.title])); } catch { /* titles are optional */ } return statusText(pilot, titles, pilot?.options.lang ?? 'ko'); },
     ...(options.telegramFetch ? { fetch: options.telegramFetch } : {}),
   });
   let autopilotTimer: ReturnType<typeof setTimeout> | null = null;
@@ -358,7 +359,7 @@ export function createServer(options: ServerOptions): LocalServer {
     pilot.current = itemId;
     let entry = resumeOf ? pilot.log.find(row => row.item === itemId) : undefined;
     if (!entry) { entry = { item: itemId, title, runId: null, status: 'running' }; pilot.log.push(entry); }
-    entry.status = 'running';
+    entry.status = 'running'; entry.startedAt = new Date().toISOString();
     const row = entry;
     startRun({ project: pilot.project, request, todoId: itemId, language: lang, ...(resumeOf ? { resumeOf } : {}) }, {
       answer: question => autopilotAnswer(question, lang),
@@ -378,6 +379,7 @@ export function createServer(options: ServerOptions): LocalServer {
           });
           return;
         }
+        void telegram.send(itemDoneText(row, pilot.log.filter(entry => entry.status === 'completed' || entry.status === 'accepted').length, pilot.items.length, lang), undefined, true);
         if (result.status === 'completed') {
           if (!autopilotCommit(pilot, title, result, row)) return;
         } else if (pilot.options.supervise && pilot.state === 'running') {

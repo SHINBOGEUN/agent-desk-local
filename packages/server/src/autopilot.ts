@@ -13,7 +13,7 @@ export interface AutopilotOptions { commit: boolean; push: boolean; untilEnd: bo
 
 export interface AutopilotQuestion { id: string; item: string; title: string; runId: number; question: string; options: { label: string; action: 'retry' | 'accept' | 'revert' | 'skip'; request?: string }[]; askedAt: string; answer?: number; via?: string }
 export interface AutopilotAction { item: string; action: 'retry' | 'accept' | 'revert' | 'skip'; request?: string; runId: number }
-export interface AutopilotEntry { item: string; title: string; runId: number | null; status: string; commit?: string; pushed?: boolean; note?: string }
+export interface AutopilotEntry { item: string; title: string; runId: number | null; status: string; commit?: string; pushed?: boolean; note?: string; startedAt?: string }
 export interface AutopilotState {
   project: string;
   items: string[];
@@ -108,4 +108,56 @@ export function questionText(question: AutopilotQuestion, project: string, lang:
   const head = lang === 'ko' ? `Agent Desk · ${name}\n${question.item} ${question.title} (실행 #${question.runId})` : `Agent Desk · ${name}\n${question.item} ${question.title} (run #${question.runId})`;
   const options = question.options.map((option, index) => `${index + 1}. ${option.label}`).join('\n');
   return `${head}\n\n${question.question}\n\n${options}\n\n${lang === 'ko' ? '번호를 누르거나 숫자로 답해 주세요.' : 'Tap a number or reply with it.'}`;
+}
+
+const STATUS_MARK: Record<string, string> = { completed: '✅', accepted: '✅', running: '⏳', needs_review: '⚠️', failed: '❌', interrupted: '⏸', reverted: '↩️', skipped: '⏭' };
+
+function minutesSince(iso: string | undefined, now: number): number | null {
+  if (!iso) return null;
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? Math.max(0, Math.round((now - at) / 60_000)) : null;
+}
+
+/** The progress summary sent for "상태" / "/status" in Telegram. */
+export function statusText(pilot: AutopilotState | null, titles: Record<string, string>, lang: 'en' | 'ko', now = Date.now()): string {
+  const ko = lang === 'ko';
+  if (!pilot) return ko ? 'Agent Desk · 지금 자동 진행 중인 작업이 없습니다.' : 'Agent Desk · no autopilot is running.';
+  const name = pilot.project.split(/[\\/]/).filter(Boolean).at(-1) ?? pilot.project;
+  const byItem = new Map(pilot.log.map(entry => [entry.item, entry]));
+  const finished = pilot.log.filter(entry => entry.status === 'completed' || entry.status === 'accepted').length;
+  const stateWord = ko
+    ? { running: '진행 중', stopping: '멈추는 중', waiting: '사용량 한도 대기', stopped: '멈춤', done: '끝남' }[pilot.state]
+    : pilot.state;
+  const lines = [`Agent Desk · ${name}`, ko ? `${stateWord} · 완료 ${finished}/${pilot.items.length}` : `${stateWord} · ${finished}/${pilot.items.length} done`];
+  const current = pilot.current ? byItem.get(pilot.current) : undefined;
+  if (current) {
+    const minutes = minutesSince(current.startedAt, now);
+    lines.push(ko ? `지금: ${current.item} ${current.title}${current.runId ? ` (#${current.runId})` : ''}${minutes !== null ? ` · ${minutes}분째` : ''}` : `Now: ${current.item} ${current.title}${current.runId ? ` (#${current.runId})` : ''}${minutes !== null ? ` · ${minutes} min` : ''}`);
+  }
+  if (pilot.state === 'waiting' && pilot.resumeAt) lines.push(ko ? `이어서 할 시각: ${new Date(pilot.resumeAt).toLocaleString('ko-KR')}` : `Resumes at ${pilot.resumeAt}`);
+  if (pilot.reason && (pilot.state === 'stopped' || pilot.state === 'done')) lines.push(pilot.reason);
+  lines.push('');
+  for (const id of pilot.items) {
+    const entry = byItem.get(id);
+    const mark = entry ? STATUS_MARK[entry.status] ?? '•' : '▫️';
+    lines.push(`${mark} ${id} ${entry?.title ?? titles[id] ?? ''}${entry?.commit ? ` · ${entry.commit.slice(0, 7)}` : ''}`.trimEnd());
+  }
+  const open = pilot.questions.filter(question => question.answer === undefined).length;
+  if (open) lines.push('', ko ? `답을 기다리는 질문 ${open}개가 있습니다.` : `${open} question(s) waiting for you.`);
+  return lines.join('\n');
+}
+
+/** One quiet line when an item ends. */
+export function itemDoneText(entry: AutopilotEntry, done: number, total: number, lang: 'en' | 'ko'): string {
+  const ko = lang === 'ko';
+  const mark = STATUS_MARK[entry.status] ?? '•';
+  const word = ko
+    ? ({ completed: '완료', needs_review: '검토 필요', failed: '실패', interrupted: '중단' } as Record<string, string>)[entry.status] ?? entry.status
+    : entry.status;
+  return `${mark} ${entry.item} ${entry.title} · ${word}${entry.runId ? ` (#${entry.runId})` : ''}\n${ko ? `완료 ${done}/${total}` : `${done}/${total} done`}`;
+}
+
+/** "상태", "진행", "/status" and the like. */
+export function isStatusRequest(text: string): boolean {
+  return /^\s*\/?(status|상태|진행|진행상황|진행 상황|현황)\s*\??\s*$/i.test(text);
 }

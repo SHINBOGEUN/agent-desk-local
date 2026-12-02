@@ -3,6 +3,7 @@
 // newest open question. Only the chat that linked itself with the one-time code is listened to.
 
 import { randomBytes } from 'node:crypto';
+import { isStatusRequest } from './autopilot.ts';
 
 export interface TelegramSettings { token: string; chatId?: number; linkCode?: string }
 export interface TelegramStatus { configured: boolean; linked: boolean; linkCode: string | null; error: string | null; bot: string | null }
@@ -28,6 +29,7 @@ export class TelegramBridge {
   readonly #load: () => TelegramSettings | null;
   readonly #save: (settings: TelegramSettings | null) => void;
   readonly #onAnswer: (question: string | null, choice: number) => string;
+  readonly #onStatus: () => string;
   readonly #fetch: FetchLike;
   #offset = 0;
   #polling = false;
@@ -35,10 +37,11 @@ export class TelegramBridge {
   #error: string | null = null;
   #bot: string | null = null;
 
-  constructor(options: { load: () => TelegramSettings | null; save: (settings: TelegramSettings | null) => void; onAnswer: (question: string | null, choice: number) => string; fetch?: FetchLike }) {
+  constructor(options: { load: () => TelegramSettings | null; save: (settings: TelegramSettings | null) => void; onAnswer: (question: string | null, choice: number) => string; onStatus?: () => string; fetch?: FetchLike }) {
     this.#load = options.load;
     this.#save = options.save;
     this.#onAnswer = options.onAnswer;
+    this.#onStatus = options.onStatus ?? (() => 'Agent Desk');
     this.#fetch = options.fetch ?? (fetch as unknown as FetchLike);
   }
 
@@ -73,12 +76,12 @@ export class TelegramBridge {
   remove(): void { this.stop(); this.#save(null); this.#bot = null; this.#error = null; }
 
   /** Sends a message to the linked chat; buttons are numbered answers to one question. Never throws. */
-  async send(text: string, question?: { id: string; count: number }): Promise<boolean> {
+  async send(text: string, question?: { id: string; count: number }, quiet = false): Promise<boolean> {
     const settings = this.#load();
     if (!settings?.token || !settings.chatId) return false;
     try {
       await this.#call('sendMessage', {
-        chat_id: settings.chatId, text: text.slice(0, 3900), disable_web_page_preview: true,
+        chat_id: settings.chatId, text: text.slice(0, 3900), disable_web_page_preview: true, ...(quiet ? { disable_notification: true } : {}),
         ...(question ? { reply_markup: { inline_keyboard: [Array.from({ length: question.count }, (_, index) => ({ text: String(index + 1), callback_data: `q:${question.id}:${index + 1}` }))] } } : {}),
       });
       this.#error = null;
@@ -119,10 +122,11 @@ export class TelegramBridge {
       return;
     }
     if (chat !== settings.chatId) return;
+    if (update.message?.text && isStatusRequest(update.message.text)) { await this.send(this.#onStatus()); return; }
     const answer = parseAnswer({ ...(update.callback_query?.data ? { data: update.callback_query.data } : {}), ...(update.message?.text ? { text: update.message.text } : {}) });
     if (update.callback_query) await this.#call('answerCallbackQuery', { callback_query_id: update.callback_query.id }).catch(() => null);
     if (!answer) {
-      if (update.message?.text) await this.send('번호(1, 2, 3...)로 답해 주세요. 열린 질문이 없으면 할 일이 없습니다.');
+      if (update.message?.text) await this.send('질문에는 번호(1, 2, 3...)로 답해 주세요. 진행 상황은 "상태"라고 보내면 알려 드립니다.');
       return;
     }
     await this.send(this.#onAnswer(answer.question, answer.choice));
