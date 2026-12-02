@@ -434,3 +434,22 @@ test('commit endpoint: lists changes, refuses tool names in the message, commits
     assert.equal(git('log', '-1', '--format=%B').trim(), '내용 수정');
   } finally { await server.close(); }
 });
+
+test('autopilot runs the open to-do items one after another and ends done; a plan question never waits for a person', async () => {
+  const project = tmp();
+  const { server, port, token } = await start(new FakeRuntime({ scripts: { lead: [script([{ report: answerReport }]), script([{ report: answerReport }])] } }));
+  try {
+    fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });
+    fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ runtimes: { primary: 'fake' } }));
+    await call(port, 'POST', '/api/project/todo', { token, body: { project, op: 'add', lang: 'ko', items: [{ title: '포트 확인', request: 'Which port?' }, { title: '다시 확인', request: 'Which port again?' }] } });
+    const started = await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko', commit: false } });
+    assert.equal(started.status, 200, started.body);
+    await waitFor(async () => (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: { state: string } }).autopilot.state === 'done');
+    const pilot = (JSON.parse((await call(port, 'GET', '/api/autopilot')).body) as { autopilot: { log: { item: string; status: string; runId: number }[]; reason: string } }).autopilot;
+    assert.deepEqual(pilot.log.map(row => [row.item, row.status]), [['T1', 'completed'], ['T2', 'completed']]);
+    assert.match(pilot.reason, /모두 마쳤/);
+    const todo = JSON.parse((await call(port, 'GET', `/api/project/todo?path=${encodeURIComponent(project)}`)).body) as { items: { status: string }[] };
+    assert.deepEqual(todo.items.map(item => item.status), ['done', 'done']);
+    assert.equal((await call(port, 'POST', '/api/autopilot/start', { token, body: { project, lang: 'ko' } })).status, 400);
+  } finally { await server.close(); }
+});

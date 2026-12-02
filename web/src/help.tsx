@@ -17,6 +17,7 @@ const KO: Section[] = [
     '항목의 [시작]은 그 요청으로 실행합니다. 실행이 "완료"로 끝나면 자동으로 체크됩니다.',
     '"진행 중"으로 남으면 사유가 표시됩니다. 남은 것을 확인하고 직접 체크하세요. 다시 [시작]하면 처음부터 다시 합니다.',
     '항목을 펼쳐 메모를 남길 수 있습니다. 실행이 확인하지 못한 것은 메모에 자동으로 붙습니다.',
+    '자동 진행: 할 일 → "자동 진행"으로 남은 항목을 순서대로 맡깁니다. 계획 승인, 질문 답변, 완료 후 커밋·푸시까지 하고, 완료되지 않은 실행에서 멈춥니다. 대화창 위 막대에서 진행 상황을 보고 멈출 수 있습니다.',
   ] },
   { title: '요청하기', items: [
     '한 요청에 한 가지 일. 크면 나눠서 보내는 편이 리뷰와 되돌리기가 쉽습니다.',
@@ -56,6 +57,7 @@ const EN: Section[] = [
     '[Start] on an item runs its request. A completed run ticks it off.',
     'An item left in progress says why; check what is left and tick it yourself. Starting it again starts over.',
     'Open an item to keep a memo; what a run could not verify is added to it.',
+    'Autopilot: To-dos → "Autopilot" runs the open items in order, approving plans, answering questions safely and committing (and pushing) each completed item. It stops at a run that does not complete; the bar above the chat shows progress and has Stop.',
   ] },
   { title: 'Asking', items: [
     'One task per request; smaller requests are easier to review and revert.',

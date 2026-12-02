@@ -23,6 +23,8 @@ import { FEEDBACK_CAUSES, RunStore, redactSecrets } from '#store';
 import type { FeedbackCause, QualityRow } from '#store';
 import { qualityCsv, qualitySummary } from './quality.ts';
 import { cloneProject } from './clone.ts';
+import { afterRun, autopilotAnswer, commitFor } from './autopilot.ts';
+import type { AutopilotEntry, AutopilotOptions, AutopilotState } from './autopilot.ts';
 
 export interface ServerOptions {
   env: NodeJS.ProcessEnv;
@@ -122,7 +124,8 @@ export function createServer(options: ServerOptions): LocalServer {
   const pendingView = () => active?.pending ? { question: redactSecrets(active.pending.question.question), ...(active.pending.question.options ? { options: active.pending.question.options } : {}) } : null;
   const activeView = () => active ? { runId: active.runId, project: active.project, request: redactSecrets(active.request), pending: pendingView() } : null;
 
-  function startRun(body: Record<string, unknown>): Promise<number> {
+  type RunHooks = { answer?: (question: UserQuestion) => string; onFinish?: (outcome: Awaited<ReturnType<typeof executeRun>> | null) => void };
+  function startRun(body: Record<string, unknown>, hooks: RunHooks = {}): Promise<number> {
     if (active) throw new HttpError(409, `run ${active.runId} is still active`);
     const project = typeof body.project === 'string' ? body.project : '';
     const request = typeof body.request === 'string' ? body.request : '';
@@ -143,6 +146,7 @@ export function createServer(options: ServerOptions): LocalServer {
     const images = saveImages(body.images);
     const controller = new AbortController();
     const ask = (question: UserQuestion): Promise<string> => new Promise(resolve => {
+      if (hooks.answer) return resolve(hooks.answer(question));
       const done = (answer: string): void => { if (active) active.pending = null; resolve(answer); };
       if (controller.signal.aborted) return done('');
       controller.signal.addEventListener('abort', () => done(''), { once: true });
@@ -150,6 +154,7 @@ export function createServer(options: ServerOptions): LocalServer {
     });
     return new Promise<number>((resolveId, rejectId) => {
       let started = false;
+      let finished: Awaited<ReturnType<typeof executeRun>> | null = null;
       executeRun({
         project, request, env: options.env, platform: options.platform, createRuntime: options.createRuntime,
         ...(runtime ? { runtime: runtime as RuntimeKind } : {}),
@@ -165,11 +170,57 @@ export function createServer(options: ServerOptions): LocalServer {
           resolveId(runId);
         },
       }).then(outcome => {
+        finished = outcome;
         if (todoId && outcome.ok) { try { if (finishTodoRun(project, outcome.runId, outcome.result.status, outcome.result.unverified ?? [], language === 'ko' ? 'ko' : 'en')) writeTodoNote(project, loadTodo(project), language === 'ko' ? 'ko' : 'en'); } catch { /* the run result stands */ } }
         if (!outcome.ok && !started) rejectId(new HttpError(outcome.code === 64 ? 400 : 500, outcome.message));
       }).catch(error => {
         if (!started) rejectId(error as Error);
-      }).finally(() => { active = null; });
+      }).finally(() => { active = null; if (started) hooks.onFinish?.(finished); });
+    });
+  }
+
+  // ---- autopilot: the to-do list run end to end (see autopilot.ts) ----
+  let autopilot: AutopilotState | null = null;
+  function autopilotStop(reason: string, state: 'stopped' | 'done' = 'stopped'): void {
+    if (!autopilot) return;
+    autopilot.state = state; autopilot.current = null; autopilot.reason = reason;
+  }
+  function autopilotNext(): void {
+    const pilot = autopilot;
+    if (!pilot || pilot.state !== 'running') return;
+    const ko = pilot.options.lang === 'ko';
+    const plan = loadTodo(pilot.project);
+    const item = pilot.items.map(id => plan.items.find(entry => entry.id === id)).find(entry => entry && entry.status !== 'done' && !pilot.log.some(row => row.item === entry.id));
+    if (!item) { autopilotStop(ko ? '맡긴 항목을 모두 마쳤습니다.' : 'Every item is done.', 'done'); return; }
+    pilot.current = item.id;
+    const entry: AutopilotEntry = { item: item.id, title: item.title, runId: null, status: 'running' };
+    pilot.log.push(entry);
+    startRun({ project: pilot.project, request: item.request, todoId: item.id, language: pilot.options.lang }, {
+      answer: question => autopilotAnswer(question, pilot.options.lang),
+      onFinish: outcome => {
+        if (!outcome || !outcome.ok) { entry.status = 'failed'; autopilotStop(ko ? '실행을 시작하지 못했습니다.' : 'The run could not start.'); return; }
+        entry.status = outcome.result.status;
+        if (outcome.result.status === 'completed' && pilot.options.commit) {
+          const commit = commitFor(outcome.result as never, `${item.title}`, pilot.options.lang);
+          if (commit.files.length) {
+            if (commit.problems.length) { entry.note = commit.problems.join(' '); autopilotStop(ko ? `커밋 메시지가 규칙에 맞지 않아 멈췄습니다: ${commit.problems[0]}` : `Stopped: the commit message breaks the rules: ${commit.problems[0]}`); return; }
+            const made = commitFiles(pilot.project, commit.files, commit.message);
+            if (!made.ok) { entry.note = made.output; autopilotStop(ko ? `커밋하지 못해 멈췄습니다: ${made.output.slice(0, 200)}` : `Stopped: the commit failed: ${made.output.slice(0, 200)}`); return; }
+            entry.commit = commit.message.split('\n')[0] ?? commit.message;
+            if (pilot.options.push) {
+              const pushed = pushBranch(pilot.project);
+              entry.pushed = pushed.ok;
+              if (!pushed.ok) { entry.note = pushed.output; autopilotStop(ko ? `푸시하지 못해 멈췄습니다: ${pushed.output.slice(0, 200)}` : `Stopped: the push failed: ${pushed.output.slice(0, 200)}`); return; }
+            }
+          }
+        }
+        const next = afterRun(outcome.result.status, pilot.options, pilot.state === 'stopping');
+        if (!next.go) { autopilotStop(next.reason ?? ''); return; }
+        setTimeout(autopilotNext, 500);
+      },
+    }).then(runId => { entry.runId = runId; }).catch(error => {
+      entry.status = 'failed';
+      autopilotStop(ko ? `실행을 시작하지 못해 멈췄습니다: ${error instanceof Error ? error.message : String(error)}` : `Stopped: the run could not start: ${error instanceof Error ? error.message : String(error)}`);
     });
   }
 
@@ -401,6 +452,30 @@ export function createServer(options: ServerOptions): LocalServer {
       const available = (['codex', 'claude'] as const).filter(kind => locate(kind, options.env, options.platform, saved));
       const draft = draftFromInspection(inspectProject(project), available);
       return send(res, 200, { written: writeDraft(project, draft), rationale: draft.rationale });
+    }
+    if (method === 'GET' && p === '/api/autopilot') return send(res, 200, { autopilot });
+    if (method === 'POST' && p === '/api/autopilot/start') {
+      const body = await readBody(req);
+      const project = projectDir(body.project);
+      if (active) throw new HttpError(409, `run ${active.runId} is still active`);
+      if (autopilot && (autopilot.state === 'running' || autopilot.state === 'stopping')) throw new HttpError(409, 'autopilot is already running');
+      const plan = loadTodo(project);
+      const wanted = Array.isArray(body.items) ? body.items.filter((id): id is string => typeof id === 'string') : plan.items.filter(item => item.status !== 'done').map(item => item.id);
+      const items = plan.items.filter(item => wanted.includes(item.id) && item.status !== 'done').map(item => item.id);
+      if (!items.length) throw new HttpError(400, 'no open to-do items to run');
+      const options: AutopilotOptions = { commit: body.commit !== false, push: body.push === true, continueOnReview: body.continueOnReview === true, lang: body.lang === 'ko' ? 'ko' : 'en' };
+      autopilot = { project, items, options, state: 'running', current: null, log: [], startedAt: new Date().toISOString() };
+      autopilotNext();
+      return send(res, 200, { autopilot });
+    }
+    if (method === 'POST' && p === '/api/autopilot/stop') {
+      const body = await readBody(req);
+      if (!autopilot || autopilot.state !== 'running') return send(res, 200, { autopilot });
+      const ko = autopilot.options.lang === 'ko';
+      if (body.now === true && active) { autopilot.state = 'stopping'; active.controller.abort(); }
+      else if (active) autopilot.state = 'stopping';
+      else autopilotStop(ko ? '사용자가 멈췄습니다.' : 'Stopped by the user.');
+      return send(res, 200, { autopilot });
     }
     if (method === 'GET' && p === '/api/project/git') {
       // What would be committed, and the message the run's builder suggested (cleaned of attribution lines).

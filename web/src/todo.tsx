@@ -6,6 +6,7 @@ import { api } from './api.ts';
 import type { NewTodo, TodoItem, TodoPlan } from './api.ts';
 import { useI18n } from './i18n.ts';
 import { errorText } from './util.ts';
+import { AutopilotForm } from './autopilot.tsx';
 
 const groups = <T extends { phase?: string }>(items: readonly T[]): [string, T[]][] => {
   const order = [...new Set(items.map(item => item.phase ?? ''))];
@@ -19,7 +20,7 @@ export function useTodo(project: string): { plan: TodoPlan | null; reload: () =>
   return { plan, reload };
 }
 
-export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onClose, onChanged }: {
+export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onClose, onChanged, onAutopilot }: {
   project: string;
   /** A run is going: starting an item or designing would wait. */
   busy: boolean;
@@ -29,6 +30,7 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
   onStart: (item: TodoItem) => Promise<void>;
   onClose: () => void;
   onChanged: () => void;
+  onAutopilot?: () => void;
 }) {
   const { t, lang } = useI18n();
   const [plan, setPlan] = useState<TodoPlan | null>(null);
@@ -128,6 +130,7 @@ export function TodoPanel({ project, busy, designFirst, runStatus, onStart, onCl
                   <button className="primary" disabled={busy} onClick={() => { void start(next); }}>{next.status === 'doing' ? t('todoStartAgain') : t('todoStart')}</button>
                 </div>
               ) : <p className="todo-next">{t('todoAllDone')}</p>}
+              <AutopilotForm project={project} open={items.filter(item => item.status !== 'done').length} busy={busy} onStarted={() => { onAutopilot?.(); onClose(); }} />
               {groups(items).map(([phase, list]) => {
                 const doneCount = list.filter(item => item.status === 'done').length;
                 const finished = doneCount === list.length;

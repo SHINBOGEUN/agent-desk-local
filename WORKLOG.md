@@ -311,3 +311,34 @@ The user found the UI cheap-looking next to other AI tools. Plan, then build:
   - checkboxes use the ok color.
 - Tried and dropped: `font-feature-settings: "ss06"` drew boxed letters and digits with the fallback CJK font.
 - Checked by screenshots of the result pane, the conversation and the to-do popup (fallback font in the container).
+
+## Round 71 — Autopilot: hand over the to-do list end to end
+
+The user wanted to give the whole plan and not approve, answer and commit at every step.
+
+**Decisions** (`packages/server/src/autopilot.ts`)
+- `autopilotAnswer`: the plan question gets "진행". Any other agent question gets "decide from the documents and code, take the safest and most reversible choice, and say what you chose".
+- `commitFor`:
+  - files: what the harness saw change (the last G2 `changed`), never secrets or `.agent-desk/`;
+  - message: the builder's message, cleaned, if it passes the rules; otherwise the item title.
+- `afterRun`: a completed run goes on. Needs review goes on only when the user allowed it. Failed, interrupted, needs-user or a user stop end the autopilot with a reason.
+
+**Server loop**
+- `startRun` takes hooks: `answer` replaces the person for questions, and `onFinish` runs after the active run is cleared.
+- The autopilot takes the open items in order, starts each with its `todoId`, and after a completed run commits (and pushes, if chosen) through `commitFiles` / `pushBranch`. A commit or push failure stops it.
+- Endpoints:
+  - GET /api/autopilot;
+  - POST /api/autopilot/start (refused while a run or an autopilot is active, or with no open items);
+  - POST /api/autopilot/stop (after the current item, or now, which aborts the run).
+- The state lives in memory; a server restart ends it.
+
+**UI**
+- In the to-do popup, "자동 진행: 남은 n개 항목을 순서대로 맡기기" opens options:
+  - auto commit (on);
+  - push (on);
+  - go on after needs review (off);
+  - a warning when uncommitted changes exist (they stay out of the autopilot commits).
+- A banner above the conversation (polled every 3 s) shows the state, progress, the current item (click to open its run), "이번 항목 후 멈추기" / "지금 멈추기", and a log with commits and pushes.
+- The help explains it.
+
+**Tests**: 297 passing (decision helpers, and a server test where two items run one after another to done with no person answering).

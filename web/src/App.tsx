@@ -12,6 +12,7 @@ import { NotesView } from './notes.tsx';
 import { StartCard, SURVEY_KEY } from './start.tsx';
 import { CloneDialog } from './clone.tsx';
 import { TodoPanel, useTodo } from './todo.tsx';
+import { AutopilotBanner, useAutopilot } from './autopilot.tsx';
 import { CommitDialog } from './commit.tsx';
 import { HelpPanel } from './help.tsx';
 import { Md, plainFirst } from './md.tsx';
@@ -799,6 +800,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
   const [todoOpen, setTodoOpen] = useState<{ design: boolean } | null>(null);
   const [commitOpen, setCommitOpen] = useState(false);
   const { plan: todoPlan, reload: reloadTodo } = useTodo(project);
+  const { pilot, refresh: refreshPilot } = useAutopilot();
   const openTarget = (target: string): void => {
     const where = targetLocation(target);
     if (!where) return;
@@ -946,6 +948,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
           {thread.length ? <button className="ghost small" onClick={() => setShowStart(true)}>{t('startOpen')}</button> : null}
           <button className="ghost small" onClick={() => setSettingsFor({})}>{t('editTeam')}</button>
         </header>
+        <AutopilotBanner pilot={pilot} project={project} onChanged={() => { refreshPilot(); onChanged(); }} onOpenRun={id => setSelectedId(id)} />
         <div className="thread" aria-live="polite">
           {thread.length > shown.length ? <p className="thread-note">{t('olderRuns', { n: thread.length - shown.length })}</p> : null}
           {!shown.length ? <p className="thread-note">{t('chatEmpty')}</p> : null}
@@ -1002,7 +1005,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
         </div>
       </section>
       {commitOpen ? <CommitDialog project={project} runId={selected?.id ?? null} busy={activeHere} onClose={() => setCommitOpen(false)} /> : null}
-      {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} runStatus={id => thread.find(run => run.id === id)?.status ?? null} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} /> : null}
+      {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} runStatus={id => thread.find(run => run.id === id)?.status ?? null} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} onAutopilot={() => { refreshPilot(); onChanged(); }} /> : null}
       {settingsFor ? <SettingsPanel project={project} runtimes={teamRuntimes} busy={activeHere} initialRole={settingsFor.role} initialSkill={settingsFor.skill} onClose={() => setSettingsFor(null)} onSaved={() => { api.project(project).then(setInfo).catch(() => undefined); }} /> : null}
     </div>
   );

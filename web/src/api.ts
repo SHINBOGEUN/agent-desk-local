@@ -122,6 +122,9 @@ export const api = {
   git: (project: string, runId: number | null, lang: 'en' | 'ko'): Promise<GitState> => request('GET', `/api/project/git?path=${encodeURIComponent(project)}&lang=${lang}${runId ? `&runId=${runId}` : ''}`),
   commit: (body: { project: string; files: string[]; message: string; push: boolean; lang: 'en' | 'ko' }): Promise<{ ok: boolean; commit: { ok: boolean; output: string }; push?: { ok: boolean; output: string } }> => request('POST', '/api/project/commit', body),
   commitSuggest: (project: string, files: string[], lang: 'en' | 'ko'): Promise<{ ok: boolean; message?: string; source?: 'run' | 'model'; error?: string }> => request('POST', '/api/project/commit/suggest', { project, files, lang }),
+  autopilot: (): Promise<{ autopilot: Autopilot | null }> => request('GET', '/api/autopilot'),
+  autopilotStart: (body: { project: string; commit: boolean; push: boolean; continueOnReview: boolean; lang: 'en' | 'ko' }): Promise<{ autopilot: Autopilot }> => request('POST', '/api/autopilot/start', body),
+  autopilotStop: (now: boolean): Promise<{ autopilot: Autopilot | null }> => request('POST', '/api/autopilot/stop', { now }),
   todo: (project: string): Promise<TodoPlan> => request('GET', `/api/project/todo?path=${encodeURIComponent(project)}`),
   todoAdd: (project: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'add', items, lang }),
   todoReplace: (project: string, goal: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'replace', goal, items, lang }),
@@ -175,3 +178,4 @@ export interface TodoItem { id: string; title: string; detail?: string; request:
 export interface TodoPlan { goal: string; items: TodoItem[]; updatedAt: string | null }
 export interface NewTodo { title: string; request: string; detail?: string; phase?: string; status?: TodoStatus; evidence?: string }
 export interface GitState { repo: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; files: { path: string; code: string; untracked: boolean; secret: boolean; harness: boolean }[]; language: 'en' | 'ko'; push: boolean; suggested: string; suggestedProblems: string[]; runFiles: string[] }
+export interface Autopilot { project: string; items: string[]; options: { commit: boolean; push: boolean; continueOnReview: boolean; lang: 'en' | 'ko' }; state: 'running' | 'stopping' | 'stopped' | 'done'; current: string | null; log: { item: string; title: string; runId: number | null; status: string; commit?: string; pushed?: boolean; note?: string }[]; reason?: string; startedAt: string }
