@@ -446,3 +446,15 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - Dashboard: blank suggestion lines are dropped.
 
 **Tests**: 310 passing.
+
+## Round 80 — Telegram as a chat
+
+- A message that is not a number, "상태" or a command, sent while no question is waiting, becomes a request draft for the project of the most recent run:
+  - "이 요청으로 실행할까요?" with "1. 보내기 / 2. 취소" buttons (a number typed also works);
+  - 1 starts a run (language ko, the project's default team, like the autopilot), and replies "실행 #n을 시작했습니다".
+- From there the run talks over Telegram as before: questions (plan confirmation, with words for conditions) and the end message.
+- While a run or the autopilot is busy, the message is not queued: "진행 중입니다. 끝나면 다시 보내 주세요."
+- "상태" while a manual run is going shows that run (number, request, whether the team waits for an answer).
+- Not yet: choosing another project from Telegram, attaching images.
+
+**Tests**: 311 passing (text → draft → tap 1 → run on the last project → end message).

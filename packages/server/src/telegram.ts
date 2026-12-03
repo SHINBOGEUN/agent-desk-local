@@ -130,8 +130,8 @@ export class TelegramBridge {
     if (!answer) {
       // free text: an answer with conditions to a run's open question, if one is waiting
       const reply = update.message?.text ? this.#onText(update.message.text) : null;
-      if (reply) { await this.send(reply); return; }
-      if (update.message?.text) await this.send('질문에는 번호(1, 2, 3...)로 답해 주세요. 진행 상황은 "상태"라고 보내면 알려 드립니다.');
+      if (reply !== null) { if (reply) await this.send(reply); return; }
+      if (update.message?.text) await this.send('질문에는 번호(1, 2, 3...)로 답해 주세요. 진행 상황은 "상태", 새 요청은 그냥 글로 보내면 됩니다.');
       return;
     }
     await this.send(this.#onAnswer(answer.question, answer.choice));

@@ -198,9 +198,17 @@ export function createServer(options: ServerOptions): LocalServer {
   const telegram = new TelegramBridge({
     load: () => readMachineSettings(dir).telegram ?? null,
     save: (next: TelegramSettings | null) => { const machine = readMachineSettings(dir); if (next) machine.telegram = next; else delete machine.telegram; writeMachineSettings(dir, machine); },
-    onAnswer: (question, choice) => (question?.startsWith('run') || (!question && active?.pending)) ? answerRunQuestion(question, choice) : autopilotAnswerQuestion(question, choice, 'telegram'),
-    onText: text => { const pending = active?.pending; if (!pending) return null; pending.resolve(text); return `보냈습니다: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`; },
-    onStatus: () => { const pilot = autopilot; let titles: Record<string, string> = {}; try { if (pilot) titles = Object.fromEntries(loadTodo(pilot.project).items.map(item => [item.id, item.title])); } catch { /* titles are optional */ } return statusText(pilot, titles, pilot?.options.lang ?? 'ko'); },
+    onAnswer: (question, choice) => {
+      if (question?.startsWith('run') || (!question && active?.pending)) return answerRunQuestion(question, choice);
+      if (question?.startsWith('new') || (!question && telegramDraft)) return answerDraft(question, choice);
+      return autopilotAnswerQuestion(question, choice, 'telegram');
+    },
+    onText: text => {
+      const pending = active?.pending;
+      if (pending) { pending.resolve(text); return `보냈습니다: ${text.length > 80 ? `${text.slice(0, 80)}…` : text}`; }
+      return draftFromTelegram(text);
+    },
+    onStatus: () => { if (active && !(autopilot && (autopilot.state === 'running' || autopilot.state === 'waiting'))) { return `Agent Desk · 실행 #${active.runId} 진행 중\n${active.request.length > 200 ? `${active.request.slice(0, 200)}…` : active.request}${active.pending ? '\n\n팀이 답을 기다리고 있습니다.' : ''}`; } const pilot = autopilot; let titles: Record<string, string> = {}; try { if (pilot) titles = Object.fromEntries(loadTodo(pilot.project).items.map(item => [item.id, item.title])); } catch { /* titles are optional */ } return statusText(pilot, titles, pilot?.options.lang ?? 'ko'); },
     ...(options.telegramFetch ? { fetch: options.telegramFetch } : {}),
   });
   let autopilotTimer: ReturnType<typeof setTimeout> | null = null;
@@ -346,6 +354,33 @@ export function createServer(options: ServerOptions): LocalServer {
     go();
   }
   /** A numbered answer to an open question (dashboard or Telegram); returns the reply to show. */
+  // ---- Telegram as a chat: a message becomes a request to the last project, after a numbered confirmation ----
+  let telegramDraft: { id: string; project: string; request: string } | null = null;
+  function draftFromTelegram(text: string): string | null {
+    const request = text.trim();
+    if (!request || request.startsWith('/')) return null;
+    if (active) return `실행 #${active.runId}이 진행 중입니다. 끝나면 다시 보내 주세요. ("상태"로 확인)`;
+    if (autopilot && (autopilot.state === 'running' || autopilot.state === 'stopping' || autopilot.state === 'waiting')) return '자동 진행 중입니다. 끝나면 다시 보내 주세요. ("상태"로 확인)';
+    const project = withStore(store => store.listRuns(undefined, 1)[0]?.project);
+    if (!project || !fs.existsSync(project)) return '보낼 프로젝트를 찾지 못했습니다. 대시보드에서 한 번 실행한 뒤 다시 보내 주세요.';
+    const id = `new${Date.now().toString(36)}`;
+    telegramDraft = { id, project, request };
+    const name = project.split(/[\\/]/).filter(Boolean).at(-1) ?? project;
+    void telegram.send(`Agent Desk · ${name}\n이 요청으로 실행할까요?\n\n${request.length > 1500 ? `${request.slice(0, 1500)}…` : request}\n\n1. 보내기\n2. 취소`, { id, count: 2 });
+    return '';
+  }
+  function answerDraft(id: string | null, choice: number): string {
+    const draft = telegramDraft;
+    if (!draft || (id && draft.id !== id)) return '이미 보냈거나 취소한 요청입니다.';
+    telegramDraft = null;
+    if (choice !== 1) return '취소했습니다.';
+    if (active) return `실행 #${active.runId}이 진행 중이라 보내지 못했습니다.`;
+    startRun({ project: draft.project, request: draft.request, language: 'ko' })
+      .then(runId => { void telegram.send(`실행 #${runId}을 시작했습니다. 질문이 있으면 여기로 묻고, 끝나면 알려 드립니다.`); })
+      .catch(error => { void telegram.send(`시작하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`); });
+    return '보냅니다.';
+  }
+
   /** A Telegram number for a manual run's open question. */
   function answerRunQuestion(id: string | null, choice: number): string {
     const pending = active?.pending;

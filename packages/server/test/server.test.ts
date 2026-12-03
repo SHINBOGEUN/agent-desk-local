@@ -128,6 +128,37 @@ test('a manual run question also goes to Telegram; a tapped number answers it; t
   } finally { await server.close(); }
 });
 
+test('Telegram as a chat: a message becomes a request to the last project after "1. 보내기"', async () => {
+  const project = tmp();
+  fs.mkdirSync(path.join(project, '.agent-desk'), { recursive: true });
+  fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ runtimes: { primary: 'fake' } }));
+  const runtime = new FakeRuntime({ scripts: { lead: [script([{ report: answerReport }]), script([{ report: answerReport }])], builder: [] } });
+  const sent: { text: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] = [];
+  const updates: unknown[][] = [];
+  const home = tmp();
+  fs.writeFileSync(path.join(home, 'machine.json'), JSON.stringify({ telegram: { token: '1:ABCDEFGHIJKLMNOPQRSTUVWXYZ', chatId: 5 } }));
+  const server = createServer({ env: { AGENT_DESK_HOME: home }, platform: 'linux', createRuntime: () => runtime, port: 0, pollMs: 30,
+    telegramFetch: async (url, init) => {
+      const body = JSON.parse(init?.body ?? '{}');
+      if (url.endsWith('/sendMessage')) sent.push(body);
+      if (url.endsWith('/getUpdates')) { await new Promise(resolve => setTimeout(resolve, 20)); return { ok: true, json: async () => ({ ok: true, result: updates.shift() ?? [] }) }; }
+      return { ok: true, json: async () => ({ ok: true, result: {} }) };
+    } });
+  const { port, token } = await server.listen();
+  try {
+    const { runId: first } = JSON.parse((await call(port, 'POST', '/api/runs', { token, body: { project, request: 'first', runtime: 'fake' } })).body) as { runId: number };
+    await waitFor(async () => (JSON.parse((await call(port, 'GET', `/api/runs/${first}`)).body) as { run: { status: string } }).run.status !== 'running');
+    updates.push([{ update_id: 1, message: { chat: { id: 5 }, text: '로그인 화면 문구 고쳐줘' } }]);
+    await waitFor(async () => sent.some(message => /이 요청으로 실행할까요\?\n\n로그인 화면 문구 고쳐줘\n\n1\. 보내기\n2\. 취소/.test(message.text)));
+    const draft = sent.find(message => /이 요청으로 실행할까요/.test(message.text))!;
+    updates.push([{ update_id: 2, callback_query: { id: 'c', data: draft.reply_markup!.inline_keyboard[0]![0]!.callback_data, message: { chat: { id: 5 } } } }]);
+    await waitFor(async () => sent.some(message => new RegExp(`실행 #${first + 1}을 시작했습니다`).test(message.text)));
+    await waitFor(async () => sent.some(message => new RegExp(`· 완료 \\(실행 #${first + 1}\\)\\n로그인 화면 문구 고쳐줘`).test(message.text)));
+    const runs = JSON.parse((await call(port, 'GET', `/api/runs?project=${encodeURIComponent(project)}`)).body) as { runs: { request: string }[] };
+    assert.equal(runs.runs[0]!.request, '로그인 화면 문구 고쳐줘');
+  } finally { await server.close(); }
+});
+
 test('an answered question lets the run continue', async () => {
   const project = tmp();
   const runtime = new FakeRuntime({ scripts: { lead: [script([{ ask: { question: 'Which port?' } }, { report: answerReport }])], builder: [] } });
