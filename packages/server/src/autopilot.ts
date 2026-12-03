@@ -175,3 +175,23 @@ export function itemDoneText(entry: AutopilotEntry, done: number, total: number,
 export function isStatusRequest(text: string): boolean {
   return /^\s*\/?(status|상태|진행|진행상황|진행 상황|현황)\s*\??\s*$/i.test(text);
 }
+
+/** When a run you started yourself ends: one short message. */
+export function runDoneText(input: { project: string; runId: number; request: string; result: { status: string; reason: string; answer?: { headline?: string; next?: { title: string }[] }; builder?: { summary?: string }; unverified?: string[] } }, lang: 'en' | 'ko'): string {
+  const ko = lang === 'ko';
+  const { result } = input;
+  const name = input.project.split(/[\\/]/).filter(Boolean).at(-1) ?? input.project;
+  const word = ko
+    ? ({ completed: '완료', needs_review: '검토 필요', failed: '실패', interrupted: '중단' } as Record<string, string>)[result.status] ?? result.status
+    : result.status;
+  const cut = (text: string, size: number): string => { const line = text.replace(/\s+/g, ' ').trim(); return line.length > size ? `${line.slice(0, size)}…` : line; };
+  const lines = [`${STATUS_MARK[result.status] ?? '•'} Agent Desk · ${name} · ${word} (${ko ? '실행' : 'run'} #${input.runId})`, cut(input.request, 80), ''];
+  const gist = result.answer?.headline ?? result.builder?.summary;
+  if (gist) lines.push(cut(gist, 600));
+  if (result.status !== 'completed' || !gist) lines.push(cut(result.reason, 300));
+  const next = result.answer?.next ?? [];
+  if (next.length) lines.push('', ko ? '다음에 할 만한 일:' : 'Next:', ...next.slice(0, 3).map((step, index) => `${index + 1}. ${cut(step.title, 60)}`));
+  const unverified = result.unverified?.length ?? 0;
+  if (unverified) lines.push('', ko ? `확인하지 못한 것 ${unverified}개 (대시보드에서 보기)` : `${unverified} item(s) not checked (see the dashboard)`);
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}

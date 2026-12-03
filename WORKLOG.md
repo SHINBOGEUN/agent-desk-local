@@ -421,3 +421,14 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - Routing: button ids `run…` go to the run; a bare number goes to the run's question if one is waiting, else to the autopilot.
 
 **Tests**: 309 passing (run question → Telegram buttons → tapping 2 answers "pg" → the run completes).
+
+## Round 77 — Telegram: a run you started reports how it ended
+
+- Runs started from the dashboard (not the autopilot, which sends its own lines) send one message when they end:
+  - mark, project, status, run number, and the request's first 80 characters;
+  - the headline (investigations) or the builder's summary;
+  - the reason when the run did not complete;
+  - up to 3 next steps, and the count of unchecked items.
+- `runDoneText` in autopilot.ts.
+
+**Tests**: 309 passing (the manual-run Telegram test now also waits for the end message).

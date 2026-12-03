@@ -100,7 +100,7 @@ test('bad start requests are rejected; a second run while one is active gets 409
   } finally { await server.close(); }
 });
 
-test('a manual run question also goes to Telegram; a tapped number answers it', async () => {
+test('a manual run question also goes to Telegram; a tapped number answers it; the end is reported', async () => {
   const project = tmp();
   const runtime = new FakeRuntime({ scripts: { lead: [script([{ ask: { question: 'Which database?', options: ['sqlite', 'pg'] } }, { report: answerReport }])], builder: [] } });
   const sent: { text: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] = [];
@@ -124,6 +124,7 @@ test('a manual run question also goes to Telegram; a tapped number answers it', 
     updates.push([{ update_id: 1, callback_query: { id: 'c', data, message: { chat: { id: 5 } } } }]);
     await waitFor(async () => (JSON.parse((await call(port, 'GET', `/api/runs/${runId}`)).body) as { run: { status: string } }).run.status === 'completed');
     assert.ok(sent.some(message => /2번\(pg\)으로 답했습니다/.test(message.text)));
+    await waitFor(async () => sent.some(message => new RegExp(`✅ Agent Desk · .* · 완료 \\(실행 #${runId}\\)\\nAdd storage`).test(message.text)));
   } finally { await server.close(); }
 });
 

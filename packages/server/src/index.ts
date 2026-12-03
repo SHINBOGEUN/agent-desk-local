@@ -23,7 +23,7 @@ import { FEEDBACK_CAUSES, RunStore, redactSecrets } from '#store';
 import type { FeedbackCause, QualityRow } from '#store';
 import { qualityCsv, qualitySummary } from './quality.ts';
 import { cloneProject } from './clone.ts';
-import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, itemDoneText, questionText, runQuestionText, resumeTime, statusText } from './autopilot.ts';
+import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, itemDoneText, questionText, runDoneText, runQuestionText, resumeTime, statusText } from './autopilot.ts';
 import type { AutopilotAction, AutopilotEntry, AutopilotOptions, AutopilotQuestion, AutopilotState } from './autopilot.ts';
 import { TelegramBridge } from './telegram.ts';
 import type { TelegramSettings } from './telegram.ts';
@@ -184,7 +184,12 @@ export function createServer(options: ServerOptions): LocalServer {
         if (!outcome.ok && !started) rejectId(new HttpError(outcome.code === 64 ? 400 : 500, outcome.message));
       }).catch(error => {
         if (!started) rejectId(error as Error);
-      }).finally(() => { active = null; if (started) hooks.onFinish?.(finished); });
+      }).finally(() => {
+        active = null;
+        // a run you started yourself: say how it ended (the autopilot sends its own lines)
+        if (started && !hooks.answer && finished?.ok) void telegram.send(runDoneText({ project, runId: finished.runId, request, result: finished.result as never }, language === 'en' ? 'en' : 'ko'));
+        if (started) hooks.onFinish?.(finished);
+      });
     });
   }
 
