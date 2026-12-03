@@ -191,7 +191,10 @@ export function runDoneText(input: { project: string; runId: number; request: st
   if (result.status !== 'completed' || !gist) lines.push(cut(result.reason, 300));
   const next = result.answer?.next ?? [];
   if (next.length) lines.push('', ko ? '다음에 할 만한 일:' : 'Next:', ...next.slice(0, 3).map((step, index) => `${index + 1}. ${cut(step.title, 60)}`));
-  const unverified = result.unverified?.length ?? 0;
-  if (unverified) lines.push('', ko ? `확인하지 못한 것 ${unverified}개 (대시보드에서 보기)` : `${unverified} item(s) not checked (see the dashboard)`);
+  const unverified = result.unverified ?? [];
+  if (unverified.length) {
+    lines.push('', ko ? `확인하지 못한 것 ${unverified.length}개:` : `Not checked (${unverified.length}):`, ...unverified.slice(0, 5).map(item => `• ${cut(item, 160)}`));
+    if (unverified.length > 5) lines.push(ko ? `외 ${unverified.length - 5}개는 대시보드에서` : `${unverified.length - 5} more in the dashboard`);
+  }
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }

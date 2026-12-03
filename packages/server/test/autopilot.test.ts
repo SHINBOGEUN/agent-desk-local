@@ -70,3 +70,12 @@ test('statusText: state, count, current item with minutes, a mark per item, wait
   for (const ask of ['상태', '/status', '진행상황?', ' 현황 ']) assert.ok(isStatusRequest(ask), ask);
   for (const other of ['1', '상태 좀 바꿔', 'hello']) assert.ok(!isStatusRequest(other), other);
 });
+
+test('runDoneText lists what was not checked, up to five', async () => {
+  const { runDoneText } = await import('../src/autopilot.ts');
+  const text = runDoneText({ project: 'D:/w/MOYEOGO', runId: 96, request: '리뷰 제안 반영', result: { status: 'completed', reason: 'ok', builder: { summary: '로그 추가' }, unverified: ['iOS 실기기 마커 위치', 'Android 뒤로 가기'] } }, 'ko');
+  assert.match(text, /✅ Agent Desk · MOYEOGO · 완료 \(실행 #96\)/);
+  assert.match(text, /확인하지 못한 것 2개:\n• iOS 실기기 마커 위치\n• Android 뒤로 가기/);
+  const many = runDoneText({ project: 'p', runId: 1, request: 'r', result: { status: 'completed', reason: 'ok', unverified: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] } }, 'ko');
+  assert.match(many, /• e\n외 2개는 대시보드에서/);
+});

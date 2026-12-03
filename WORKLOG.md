@@ -432,3 +432,9 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - `runDoneText` in autopilot.ts.
 
 **Tests**: 309 passing (the manual-run Telegram test now also waits for the end message).
+
+## Round 78 — Telegram end message lists the unchecked items
+
+- The end message listed only the count of unchecked items ("대시보드에서 보기"). It now lists them (up to 5, 160 characters each), with "외 n개는 대시보드에서" past that.
+
+**Tests**: 310 passing.
