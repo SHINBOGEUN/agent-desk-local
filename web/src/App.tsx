@@ -139,8 +139,9 @@ function List({ title, items }: { title: string; items: string[] }) {
 }
 
 /** Review suggestions with checkboxes: the picked ones become a draft of the next request (sent only when the user sends it). */
-function Suggestions({ items, onFollowUp }: { items: string[]; onFollowUp?: ((items: string[]) => void) | undefined }) {
+function Suggestions({ items: raw, onFollowUp }: { items: string[]; onFollowUp?: ((items: string[]) => void) | undefined }) {
   const { t } = useI18n();
+  const items = raw.filter(item => item.trim());
   const [picked, setPicked] = useState<boolean[]>(() => items.map(() => true));
   if (!items.length) return null;
   if (!onFollowUp) return <List title={t('suggestions')} items={items} />;

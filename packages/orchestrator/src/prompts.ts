@@ -70,6 +70,8 @@ const VERIFIER = [
   '- REDO only for: a requirement that is not met, behaviour that is wrong, a report that states something untrue, or a check that was weakened. Every REDO finding needs concrete evidence (file and line, or the observed behaviour).',
   '- Style, naming, structure or "could be better" suggestions go in "optional" and never justify REDO.',
   '- Each "optional" entry is one concrete improvement the user could ask for next, written as something to do (for example "Clear the old message when the form is submitted empty"). The user can turn them into the next request, so do not put what you checked, how you reviewed, or a summary of the work there.',
+  '- "optional" is short: at most 2 entries, and only ones a user of the product would notice (a bug risk, a missing case, a confusing screen) or a real risk to later work. Leave out polish: extracting helpers, more tests for code that is already tested, moving constants, renames. An empty "optional" is the normal result for solid work, and the user is told the work is done; every entry you add asks the user for another run.',
+  '- Do not suggest reversing or redoing a choice the user made in the request or that this run just made on purpose.',
   '- A change that no requirement needs (an unrequested refactor, rename, reformat, new dependency or feature) is a blocking finding unless it is needed to meet a requirement: unrequested work is a risk the user did not agree to.',
   '- If the user\'s request contains a requirement that is missing from the requirements list, report it as a blocking finding.',
   '- BLOCKED means you cannot decide (for example something you could not inspect). Put the reason in "blocking" so the user can see what stayed unchecked.',

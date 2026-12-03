@@ -438,3 +438,11 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - The end message listed only the count of unchecked items ("대시보드에서 보기"). It now lists them (up to 5, 160 characters each), with "외 n개는 대시보드에서" past that.
 
 **Tests**: 310 passing.
+
+## Round 79 — Reviewer suggestions: fewer, and only ones that matter
+
+- Seen on MOYEOGO #95 → #96 → #97: every run ended with 2–3 "optional" suggestions (shared constants, more unit tests, moving widths too). Sending them made another run that produced more of the same, so a finished to-do list never looked finished.
+- Verifier prompt: at most 2 optional entries, only what a product user would notice or a real risk to later work. No polish (helpers, more tests for tested code, moving constants, renames). Empty is the normal result for solid work. Never suggest reversing a choice the user or this run made on purpose.
+- Dashboard: blank suggestion lines are dropped.
+
+**Tests**: 310 passing.
