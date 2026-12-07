@@ -510,7 +510,15 @@ const STAGE_KEY = 'agent-desk.stage';
 function UsageInline() {
   const { t, lang } = useI18n();
   const [usage, setUsage] = useState<UsageInfo | null>(null);
-  useEffect(() => { api.usage().then(setUsage).catch(() => setUsage(null)); }, []);
+  // read again every 2 minutes while the tab is visible, and when it becomes visible again
+  useEffect(() => {
+    const load = (): void => { api.usage().then(setUsage).catch(() => { /* keep the last reading */ }); };
+    load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 120_000);
+    const onVisible = (): void => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, []);
   const windows = usage?.limits?.windows ?? [];
   const top = windows.reduce<(typeof windows)[number] | null>((best, entry) => (!best || entry.usedPercent > best.usedPercent ? entry : best), null);
   const label = top ? t('usageShort', { window: top.windowDurationMins === 10080 ? (lang === 'ko' ? '주간' : 'week') : '5h', pct: Math.round(top.usedPercent) }) : t('usageNone');

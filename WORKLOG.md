@@ -458,3 +458,7 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - Not yet: choosing another project from Telegram, attaching images.
 
 **Tests**: 311 passing (text → draft → tap 1 → run on the last project → end message).
+
+## Round 81 — Top-bar usage refreshes by itself
+
+- The Codex usage in the top bar was read once, when the page loaded. It now reads again every 2 minutes while the tab is visible, and right away when the tab becomes visible again. A failed read keeps the last value. The server already caches the reading for 20 seconds.
