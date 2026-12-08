@@ -96,7 +96,8 @@ test('preview: config first, then what package.json says; addresses read from th
   assert.deepEqual(detectPreview(project), { command: 'npm run dev', kind: 'web', url: 'http://localhost:5173', source: 'package.json (vite)' });
   assert.equal(detectPreview(project, '100.1.2.3')!.command, 'npm run dev -- --host 0.0.0.0');
   fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ dependencies: { expo: '54' } }));
-  assert.deepEqual(detectPreview(project, '100.1.2.3'), { command: 'npx expo start', kind: 'expo', source: 'package.json (expo)', env: { REACT_NATIVE_PACKAGER_HOSTNAME: '100.1.2.3' } });
+  assert.deepEqual(detectPreview(project, '100.1.2.3'), { command: 'npx expo start', kind: 'expo', source: 'package.json (expo)', url: 'exp://100.1.2.3:8081', env: { REACT_NATIVE_PACKAGER_HOSTNAME: '100.1.2.3' } });
+  assert.equal(detectPreview(project)!.url, undefined, 'no phone address, no exp:// guess');
   fs.mkdirSync(path.join(project, '.agent-desk'));
   fs.writeFileSync(path.join(project, '.agent-desk', 'config.json'), JSON.stringify({ preview: { command: 'make run', url: 'http://localhost:9000' } }));
   assert.deepEqual(detectPreview(project), { command: 'make run', kind: 'script', source: 'config.preview', url: 'http://localhost:9000' });

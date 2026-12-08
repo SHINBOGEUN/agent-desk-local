@@ -529,3 +529,14 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - pairing (one use, 5 tries, hash only);
 - the phone listener end to end (401 before pairing, cookie after, PC-only 403, CSRF, Origin, device removal, turning off);
 - preview detection, URL extraction, and start / show / stop over HTTP.
+
+## Round 84 — Preview on a real Expo project (MOYEOGO)
+
+- Seen on MOYEOGO:
+  - with CI=1, Expo printed only `http://localhost:8081` and said Metro reloads were disabled;
+  - so the panel offered the http address, which serves the manifest JSON, not the app;
+  - the phone's browser and the scanned QR showed that JSON.
+- The Expo plan now carries `exp://<Tailscale address>:8081` itself when phone access is on, and an exp:// plan address is always shown.
+- The http address is hidden for Expo (round 83b).
+- The preview no longer sets CI, so Metro keeps reloading on changes. stdin is closed, so nothing waits for keys. BROWSER=none keeps dev servers from opening a window.
+- Still the user's side: Expo Go on the App Store has to support the project's SDK (MOYEOGO is on SDK 57), and Expo Go now asks to be logged in, both in the app and in the CLI.

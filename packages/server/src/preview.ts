@@ -32,7 +32,9 @@ export class PreviewProcess {
 
   state(): PreviewState {
     const printed = urlsInOutput(this.#state.log.join('\n'));
-    const urls = printed.length ? printed : this.#planned && this.#state.status !== 'idle' ? [this.#planned] : [];
+    const planned = this.#planned && this.#state.status !== 'idle' ? [this.#planned] : [];
+    // an exp:// address from the plan always shows (Expo Go needs it); an http one only when nothing was printed
+    const urls = this.#planned?.startsWith('exp') ? [...new Set([...planned, ...printed])] : printed.length ? printed : planned;
     return { ...this.#state, urls, log: this.#state.log.slice(-60) };
   }
 
@@ -43,8 +45,9 @@ export class PreviewProcess {
     this.#state = { project, status: 'starting', command: plan.command, kind: plan.kind, source: plan.source, urls: [], log: [`$ ${plan.command}`], exitCode: null, startedAt: new Date().toISOString() };
     const child = spawn(plan.command, {
       cwd: project, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-      // CI=1 keeps Expo and friends from waiting for keyboard input; FORCE_COLOR=0 keeps the log readable
-      env: { ...env, ...plan.env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' },
+      // no CI flag: it turns off Metro's reloads (and stdin is closed anyway, so nothing waits for keys);
+      // no colour keeps the log readable; BROWSER=none keeps dev servers from opening a window on the PC
+      env: { ...env, ...plan.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none' },
       detached: this.#platform !== 'win32',
     });
     this.#child = child;

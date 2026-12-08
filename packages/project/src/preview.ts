@@ -46,7 +46,8 @@ export function detectPreview(project: string, phoneHost: string | null = null):
     const plus = (script: string, extra: string): string => (exec === 'npx' ? `${run(script)} -- ${extra}` : `${run(script)} ${extra}`);
     if (deps.expo) {
       // Expo prints exp:// with the address it advertises; a phone on the tailnet can reach the Tailscale address
-      return { command: `${exec} expo start`, kind: 'expo', source: 'package.json (expo)', ...(phoneHost ? { env: { REACT_NATIVE_PACKAGER_HOSTNAME: phoneHost } } : {}) };
+      // a non-interactive Expo prints no exp:// line, so the address Expo Go needs is given here
+      return { command: `${exec} expo start`, kind: 'expo', source: 'package.json (expo)', ...(phoneHost ? { url: `exp://${phoneHost}:8081`, env: { REACT_NATIVE_PACKAGER_HOSTNAME: phoneHost } } : {}) };
     }
     const host = phoneHost ? '0.0.0.0' : null;
     if (deps.vite && scripts.dev) return { command: host ? plus('dev', `--host ${host}`) : run('dev'), kind: 'web', url: 'http://localhost:5173', source: 'package.json (vite)' };
