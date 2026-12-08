@@ -540,3 +540,17 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - The http address is hidden for Expo (round 83b).
 - The preview no longer sets CI, so Metro keeps reloading on changes. stdin is closed, so nothing waits for keys. BROWSER=none keeps dev servers from opening a window.
 - Still the user's side: Expo Go on the App Store has to support the project's SDK (MOYEOGO is on SDK 57), and Expo Go now asks to be logged in, both in the app and in the CLI.
+
+## Round 85 — Preview port
+
+- `config.preview.port` (1024–65535). `preview.command` is now optional, so the port can be set on its own for a detected project.
+- Detection passes the port the way each tool takes it:
+  - Expo `--port`, Vite/Astro/SvelteKit `--port`, Next `-p`;
+  - CRA and unknown dev/start scripts `PORT`;
+  - Django `runserver host:port`, Flask `--port`, http-server `-p`.
+  - The expected address and the exp:// address follow the port.
+- The preview panel has a port field: "이 포트로 저장" writes config.json through `setPreviewPort`, and "기본 포트로" removes it. A running preview says to restart when its command differs from the plan.
+- The dashboard's own port is refused. Changing the port is PC-only.
+- `GET /api/preview` adds `port` and `portChosen`.
+
+**Tests**: 320 passing (save, use in the plan, refusals, reset).

@@ -134,6 +134,7 @@ export const api = {
   pair: (code: string, name: string): Promise<{ ok: boolean; device: string }> => request('POST', '/api/remote/pair', { code, name }),
   preview: (project: string): Promise<PreviewView> => request('GET', `/api/preview?path=${encodeURIComponent(project)}`),
   previewSet: (project: string, action: 'start' | 'stop'): Promise<PreviewView> => request('POST', '/api/preview', { project, action }),
+  previewPort: (project: string, port: number | null): Promise<PreviewView> => request('POST', '/api/preview', { project, action: 'port', port }),
   checks: (project: string): Promise<CheckList> => request('GET', `/api/project/checks?path=${encodeURIComponent(project)}`),
   checkEdit: (project: string, id: string, change: { status?: CheckStatus; note?: string; remove?: boolean }): Promise<CheckList> => request('POST', '/api/project/checks', { project, op: 'edit', id, ...change }),
   checkAdd: (project: string, text: string): Promise<CheckList> => request('POST', '/api/project/checks', { project, op: 'add', text }),
@@ -201,6 +202,8 @@ export interface DocFile { path: string; size: number; modifiedAt: string }
 export interface RemoteView { enabled: boolean; tailscale: string | null; listening: boolean; url: string | null; error: string | null; pairing: { code: string; expires: string } | null; devices: { id: string; name: string; createdAt: string; lastSeen: string | null }[]; telegram: boolean }
 export interface PreviewView {
   plan: { command: string; kind: 'expo' | 'web' | 'server' | 'script'; url?: string; source: string } | null;
+  port: number | null;
+  portChosen: number | null;
   state: { project: string | null; status: 'idle' | 'starting' | 'running' | 'exited'; command: string | null; kind: string | null; source: string | null; urls: string[]; log: string[]; exitCode: number | null; startedAt: string | null };
   otherProject: string | null;
   phoneHost: string | null;

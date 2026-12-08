@@ -61,6 +61,22 @@ export function setVerifyCommands(project: string, commands: readonly string[]):
   return saved.ok ? { ok: true } : { ok: false, errors: saved.errors };
 }
 
+/** Saves the preview port in config.json (preview.port); null removes it, back to the usual port. */
+export function setPreviewPort(project: string, port: number | null): { ok: true } | { ok: false; errors: string[] } {
+  if (port !== null && !(Number.isInteger(port) && port >= 1024 && port <= 65535)) return { ok: false, errors: ['the port must be a number from 1024 to 65535'] };
+  const file = configPath(project);
+  let current: Record<string, unknown> = {};
+  if (fs.existsSync(file)) {
+    try { current = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; } catch { return { ok: false, errors: ['config.json is not valid JSON; fix it in the settings first'] }; }
+  }
+  const preview = { ...((current.preview && typeof current.preview === 'object' ? current.preview : {}) as Record<string, unknown>) };
+  if (port === null) delete preview.port; else preview.port = port;
+  const next: Record<string, unknown> = { ...current, preview };
+  if (!Object.keys(preview).length) delete next.preview;
+  const saved = saveProjectFile(project, { kind: 'config', text: `${JSON.stringify(next, null, 2)}\n` });
+  return saved.ok ? { ok: true } : { ok: false, errors: saved.errors };
+}
+
 export interface Overview { goal: string; stack: string; rules: string[] }
 
 /** The overview note a new project starts from; requirements can quote it (Requirement.source). */

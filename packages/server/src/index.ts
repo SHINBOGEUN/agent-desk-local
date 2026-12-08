@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime, loadChecks, addChecks, editCheck, checksFromReport, listDocs, readDoc, detectPreview } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime, loadChecks, addChecks, editCheck, checksFromReport, listDocs, readDoc, detectPreview, previewPort, setPreviewPort } from '#project';
 import type { CheckStatus, NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { DEFAULT_SWITCH_AT_PERCENT, applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, runSupervisor, writeMachineSettings, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
@@ -857,7 +857,15 @@ export function createServer(options: ServerOptions): LocalServer {
       const body = await readBody(req);
       const project = projectDir(body.project);
       if (body.action === 'stop') { preview.stop(); return send(res, 200, previewView(project)); }
-      if (body.action !== 'start') throw new HttpError(400, 'action must be start or stop');
+      if (body.action === 'port') {
+        if (device) throw new HttpError(403, 'this can only be done on the PC');
+        const port = body.port === null ? null : Number(body.port);
+        if (port !== null && (port === localPort || port === remotePort)) throw new HttpError(422, `port ${port} is the dashboard's own`);
+        const saved = setPreviewPort(project, port);
+        if (!saved.ok) throw new HttpError(422, saved.errors.join(' '));
+        return send(res, 200, previewView(project));
+      }
+      if (body.action !== 'start') throw new HttpError(400, 'action must be start, stop or port');
       const plan = detectPreview(project, phoneHost());
       if (!plan) throw new HttpError(422, 'no way to start this project was found; set "preview": { "command": "..." } in .agent-desk/config.json');
       preview.start(project, plan, options.env);
@@ -1238,6 +1246,8 @@ export function createServer(options: ServerOptions): LocalServer {
     const forPhone = (address: string): string => (host ? address.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?=[:/]|$)/, `$1${host}`) : address);
     return {
       plan: detectPreview(project, host),
+      port: previewPort(project, detectPreview(project, host)),
+      portChosen: (() => { const loaded = loadProject(project).config.preview; return loaded?.port ?? null; })(),
       state: shown,
       otherProject: !mine && state.status !== 'idle' && state.status !== 'exited' ? state.project : null,
       phoneHost: host,

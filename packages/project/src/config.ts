@@ -58,7 +58,7 @@ export interface ProjectConfig {
   /** Commit messages: language (default: the run language), extra rules after the built-in ones, and whether the dashboard pushes after committing (default true). */
   commit?: { language?: 'en' | 'ko'; rules?: string[]; push?: boolean };
   /** The command that starts the app for a look (a dev server, Expo), and the address it serves when it does not print one. */
-  preview?: { command: string; url?: string };
+  preview?: { command?: string; url?: string; port?: number };
 }
 
 export type ConfigResult = { ok: true; config: ProjectConfig; exists: boolean } | { ok: false; errors: string[] };
@@ -98,9 +98,10 @@ export function validateConfig(raw: unknown): ConfigResult {
   if (raw.skills !== undefined && !stringList(raw.skills)) errors.push('config.skills: expected a list of skill ids');
   if (raw.verify !== undefined && !stringList(raw.verify)) errors.push('config.verify: expected a list of non-empty command strings');
   if (raw.preview !== undefined) {
-    if (!isRecord(raw.preview) || typeof raw.preview.command !== 'string' || !raw.preview.command.trim()) errors.push('config.preview: expected { "command": "npm run dev", "url"?: "http://localhost:5173" }');
+    if (!isRecord(raw.preview) || (raw.preview.command !== undefined && (typeof raw.preview.command !== 'string' || !raw.preview.command.trim()))) errors.push('config.preview: expected { "command"?: "npm run dev", "url"?: "http://localhost:5173", "port"?: 8082 }');
     else {
-      for (const key of Object.keys(raw.preview)) if (!['command', 'url'].includes(key)) errors.push(`config.preview.${key}: unknown key`);
+      for (const key of Object.keys(raw.preview)) if (!['command', 'url', 'port'].includes(key)) errors.push(`config.preview.${key}: unknown key`);
+      if (raw.preview.port !== undefined && !(Number.isInteger(raw.preview.port) && (raw.preview.port as number) >= 1024 && (raw.preview.port as number) <= 65535)) errors.push('config.preview.port: expected a port number from 1024 to 65535');
       if (raw.preview.url !== undefined && !(typeof raw.preview.url === 'string' && /^(https?|exp):\/\//.test(raw.preview.url))) errors.push('config.preview.url: expected an http(s):// or exp:// address');
     }
   }

@@ -1017,3 +1017,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ok); }
   .rm-link { flex-direction: column; }
   .composer textarea { font-size: 16px; }
 }
+
+.pv-port { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pv-port label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.pv-port input { width: 84px; font-family: var(--mono); }

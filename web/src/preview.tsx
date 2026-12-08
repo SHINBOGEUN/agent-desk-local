@@ -26,6 +26,12 @@ export function PreviewPanel({ project, onPhone, onClose }: { project: string; o
   const { view, reload } = usePreview(project, true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [portText, setPortText] = useState('');
+  useEffect(() => { if (view) setPortText(current => current || String(view.port ?? '')); }, [view?.port]); // eslint-disable-line react-hooks/exhaustive-deps
+  const savePort = async (port: number | null): Promise<void> => {
+    setBusy(true); setError('');
+    try { const next = await api.previewPort(project, port); setPortText(String(next.port ?? '')); reload(); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
+  };
   useEffect(() => { const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
   const act = async (action: 'start' | 'stop'): Promise<void> => {
     setBusy(true); setError('');
@@ -59,6 +65,14 @@ export function PreviewPanel({ project, onPhone, onClose }: { project: string; o
                   : <button className="primary small push" disabled={busy} onClick={() => { void act('start'); }}>{t('pvStart')}</button>}
               </div>
               <p className="muted small">{t('pvSource', { source: state?.source ?? view.plan.source })}</p>
+              {view.plan.kind !== 'script' && !onPhone ? (
+                <form className="pv-port" onSubmit={event => { event.preventDefault(); const port = Number(portText); if (Number.isInteger(port)) void savePort(port); }}>
+                  <label>{t('pvPort')}<input inputMode="numeric" value={portText} onChange={event => setPortText(event.target.value.replace(/\D/g, '').slice(0, 5))} /></label>
+                  <button className="small" disabled={busy || !portText || Number(portText) === view.port}>{t('pvPortSave')}</button>
+                  {view.portChosen ? <button type="button" className="small ghost" disabled={busy} onClick={() => { setPortText(''); void savePort(null); }}>{t('pvPortReset')}</button> : null}
+                  {live && state?.command && state.command !== view.plan.command ? <span className="muted small">{t('pvPortRestart')}</span> : null}
+                </form>
+              ) : null}
               {view.otherProject ? <p className="composer-note warn">{t('pvOther', { name: projectName(view.otherProject) })}</p> : null}
               {expo.length ? (
                 <div className="rm-link">

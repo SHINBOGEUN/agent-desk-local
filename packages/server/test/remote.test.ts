@@ -124,6 +124,16 @@ test('preview over HTTP: starts the configured command, shows what it printed, s
     assert.deepEqual(view.phoneUrls, ['http://localhost:7777/'], 'no phone address while phone access is off');
     view = JSON.parse((await local('POST', '/api/preview', { project, action: 'stop' })).body) as View;
     assert.equal(view.state.status, 'exited');
+    // the port: saved in config.json, used by the plan; the dashboard's own port is refused
+    const pkgProject = tmp();
+    fs.writeFileSync(path.join(pkgProject, 'package.json'), JSON.stringify({ dependencies: { expo: '57' } }));
+    const ported = JSON.parse((await local('POST', '/api/preview', { project: pkgProject, action: 'port', port: 8095 })).body) as { plan: { command: string }; port: number; portChosen: number };
+    assert.deepEqual([ported.plan.command, ported.port, ported.portChosen], ['npx expo start --port 8095', 8095, 8095]);
+    assert.equal((JSON.parse(fs.readFileSync(path.join(pkgProject, '.agent-desk', 'config.json'), 'utf8')) as { preview: { port: number } }).preview.port, 8095);
+    assert.equal((await local('POST', '/api/preview', { project: pkgProject, action: 'port', port: port })).status, 422);
+    assert.equal((await local('POST', '/api/preview', { project: pkgProject, action: 'port', port: 80 })).status, 422);
+    const reset = JSON.parse((await local('POST', '/api/preview', { project: pkgProject, action: 'port', port: null })).body) as { plan: { command: string }; port: number; portChosen: number | null };
+    assert.deepEqual([reset.plan.command, reset.port, reset.portChosen], ['npx expo start', 8081, null]);
     const empty = tmp();
     assert.equal((await local('POST', '/api/preview', { project: empty, action: 'start' })).status, 422);
   } finally { await server.close(); }
