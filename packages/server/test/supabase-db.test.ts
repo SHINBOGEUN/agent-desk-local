@@ -33,6 +33,11 @@ test('pieces: ref from .env, transaction lines dropped, touched objects, apply a
   assert.equal(trips!.version, '002');
   assert.doesNotMatch(bodyOf(trips!.sql).body, /^\s*(begin|commit);/im);
   assert.match(bodyOf('create index concurrently x on t (a);').problem ?? '', /CONCURRENTLY/);
+  // PL/pgSQL bodies keep their begin/end; only top-level transaction lines go
+  const fn = 'begin;\ncreate function public.f() returns void language plpgsql as $$\nbegin\n  perform 1;\nend;\n$$;\ndo $body$\nbegin\n  null;\nend;\n$body$;\ncommit;';
+  assert.equal(bodyOf(fn).body, 'create function public.f() returns void language plpgsql as $$\nbegin\n  perform 1;\nend;\n$$;\ndo $body$\nbegin\n  null;\nend;\n$body$;');
+  assert.equal(bodyOf('create function f() returns int language sql as $$ select 1 $$;\nend;').body, 'create function f() returns int language sql as $$ select 1 $$;');
+  assert.equal(bodyOf("comment on function f() is 'uses concurrently in text';").problem, null, 'words inside string literals and bodies are not statements');
   assert.deepEqual(touched(trips!.sql), { tables: ['public.trips'], functions: ['public.edit_trip'] });
   const sql = (applySql(trips!, 'b.json') as { sql: string }).sql;
   assert.match(sql, /^begin;[\s\S]*alter table public\.trips add column note text;[\s\S]*raise exception[\s\S]*insert into agent_desk\.migrations[\s\S]*'b\.json'[\s\S]*commit;$/);

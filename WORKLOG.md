@@ -617,3 +617,12 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
   2. only the existing ones are read;
   3. all checks go in one read-only `union all` query.
 - If the batched query fails (one broken check), it falls back to one query per check, so the broken one is named.
+
+## Round 91 — Migration 26 failed: "end;" inside function bodies was dropped
+
+- MOYEOGO 202612020001 failed three times; 25 (202611260001) went in.
+- Cause: `bodyOf` dropped every line that looked like transaction control, `end;` included. In PL/pgSQL bodies a lone `end;` closes the block, so CREATE FUNCTION failed. Every time the transaction rolled back, so nothing changed.
+- Why 25 passed: its bodies close with `end; $$;` on one line, which the old pattern did not match.
+- Now only top-level lines go: the scanner tracks dollar quotes, so `begin`/`end;` inside `$$…$$` or `$tag$…$tag$` stay.
+- CONCURRENTLY and VACUUM are looked for outside bodies and string literals.
+- Checked against MOYEOGO 25–31, migrations and rollbacks: only the top-level `begin;` and `commit;` lines are removed, and every `end;` is kept.

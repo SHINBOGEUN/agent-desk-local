@@ -56,13 +56,33 @@ const quote = (text: string): string => `'${text.replace(/'/g, "''")}'`;
 /** The check without its final semicolon (comments after it are kept on their own lines, so they cannot swallow what follows). */
 const stripSemicolon = (sql: string): string => sql.trim().replace(/;(\s*(--[^\n]*)?\s*)*$/, match => match.replace(';', ''));
 
-/** Transaction control inside a migration file would end our transaction early; such lines are dropped. */
+/**
+ * Transaction control inside a migration file would end our transaction early; such lines are dropped, but only
+ * at the top level: inside a dollar-quoted body (a PL/pgSQL function or DO block) "begin" and "end;" are code.
+ */
 export function bodyOf(sql: string): { body: string; problem: string | null } {
-  const lines = sql.replace(/\r\n/g, '\n').split('\n').filter(line => !/^\s*(begin|commit|start\s+transaction|end)\s*;\s*(--.*)?$/i.test(line));
-  const body = lines.join('\n');
-  if (/\bconcurrently\b/i.test(body.replace(/--.*$/gm, ''))) return { body, problem: 'it uses CONCURRENTLY, which cannot run inside a transaction; apply it by hand' };
-  if (/\bvacuum\b/i.test(body.replace(/--.*$/gm, ''))) return { body, problem: 'it uses VACUUM, which cannot run inside a transaction; apply it by hand' };
+  const kept: string[] = [];
+  let open: string | null = null;
+  for (const line of sql.replace(/\r\n/g, '\n').split('\n')) {
+    if (open === null && /^\s*(begin(\s+(work|transaction))?|commit(\s+(work|transaction))?|start\s+transaction|end(\s+(work|transaction))?)\s*;\s*(--.*)?$/i.test(line)) continue;
+    kept.push(line);
+    const code: string = open === null ? line.replace(/--.*$/, '') : line;
+    for (const match of code.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)?\$/g)) {
+      const tag: string = match[0];
+      if (open === null) open = tag;
+      else if (open === tag) open = null;
+    }
+  }
+  const body = kept.join('\n');
+  const plain = stripBodies(body).replace(/'(?:[^']|'')*'/g, "''").replace(/--.*$/gm, '');
+  if (/\bconcurrently\b/i.test(plain)) return { body, problem: 'it uses CONCURRENTLY, which cannot run inside a transaction; apply it by hand' };
+  if (/\bvacuum\b/i.test(plain)) return { body, problem: 'it uses VACUUM, which cannot run inside a transaction; apply it by hand' };
   return { body, problem: null };
+}
+
+/** The SQL without dollar-quoted bodies, for scanning statements. */
+function stripBodies(sql: string): string {
+  return sql.replace(/\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$/g, ' ');
 }
 
 const LEDGER = `create schema if not exists agent_desk;
