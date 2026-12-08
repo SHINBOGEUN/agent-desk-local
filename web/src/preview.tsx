@@ -36,7 +36,9 @@ export function PreviewPanel({ project, onPhone, onClose }: { project: string; o
   const urls = view?.state.urls ?? [];
   const phoneUrls = view?.phoneUrls ?? [];
   const expo = urls.filter(url => url.startsWith('exp'));
-  const web = urls.map((url, index) => ({ pc: url, phone: phoneUrls[index] ?? url })).filter(entry => !entry.pc.startsWith('exp'));
+  // Expo's http address only serves the app's manifest (JSON) to Expo Go, so it is not shown as a page to open
+  const isExpo = state?.kind === 'expo' || expo.length > 0;
+  const web = isExpo ? [] : urls.map((url, index) => ({ pc: url, phone: phoneUrls[index] ?? url })).filter(entry => !entry.pc.startsWith('exp'));
   return (
     <div className="overlay" onClick={onClose}>
       <section className="todo-panel pv-panel" role="dialog" aria-modal="true" aria-label={t('pvTitle')} onClick={event => event.stopPropagation()}>
