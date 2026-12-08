@@ -1032,3 +1032,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ok); }
 .db-confirm p { margin: 0; }
 .db-log { max-height: 220px; font-size: 12px; }
 .db-backups ul { margin: 6px 0 0; padding-left: 18px; }
+
+/* the conversation header: one row */
+.chat-head { flex-wrap: nowrap; gap: 4px; }
+.chat-head > .ghost.small, .chat-head .more-menu > summary { padding-left: 8px; padding-right: 8px; }
+.chat-head .more-menu.push { margin-left: auto; }

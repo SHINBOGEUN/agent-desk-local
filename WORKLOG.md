@@ -593,3 +593,8 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - The token is set on the PC only; status, apply and rollback also work from a paired phone.
 
 **Tests**: 322 passing. With a fake Management API: token refusal, ref detection, unknown/pending states, ordering block, mark, backup then apply, a failing check changing nothing, rollback order and success, and the token never in SQL.
+
+## Round 87 — The conversation header on one row
+
+- With 문서, 미리보기 and DB added, the header wrapped into two rows and the "대화" title overlapped the to-do button.
+- Now one row: 할 일, 직접 확인, 미리보기, 커밋, then "⋯". The menu holds 문서, DB (Supabase), 시작하기 and 팀 설정 편집. The redundant "대화" title is gone.

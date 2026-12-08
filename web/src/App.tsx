@@ -990,18 +990,15 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen, phone }
       </div>
       <section className="chat" aria-label={t('chatTitle')}>
         <header className="chat-head">
-          <div className="chat-title">
-            <h2>{t('chatTitle')}</h2>
-          </div>
-          <button className="ghost small push todo-open" onClick={() => setTodoOpen({ design: false })}>{t('todoButton')}{todoPlan?.items.length ? <span className="todo-count">{todoPlan.items.filter(item => item.status === 'done').length}/{todoPlan.items.length}</span> : null}</button>
+          <button className="ghost small todo-open" onClick={() => setTodoOpen({ design: false })}>{t('todoButton')}{todoPlan?.items.length ? <span className="todo-count">{todoPlan.items.filter(item => item.status === 'done').length}/{todoPlan.items.length}</span> : null}</button>
           <button className="ghost small todo-open" onClick={() => setChecksOpen(true)} title={t('checksTitle')}>{t('checksButton')}{openChecks ? <span className="todo-count">{openChecks}</span> : null}</button>
-          <button className="ghost small" onClick={() => setDocsOpen(true)}>{t('docsButton')}</button>
           <button className="ghost small" onClick={() => setPreviewOpen(true)} title={t('pvTitle')}>{previewLive ? <span className="usage-dot tone-success" aria-hidden="true" /> : null}{previewLive ? ' ' : ''}{t('pvButton')}</button>
           <button className="ghost small" onClick={() => setCommitOpen(true)}>{t('commitButton')}</button>
-          {dbAvailable ? <button className="ghost small" onClick={() => setDbOpen(true)}>DB</button> : null}
-          <details className="more-menu">
+          <details className="more-menu push">
             <summary className="ghost small" aria-label={t('moreMenu')} title={t('moreMenu')}>⋯</summary>
             <div className="more-list" onClick={event => { (event.currentTarget.parentElement as HTMLDetailsElement).open = false; }}>
+              <button className="ghost small" onClick={() => setDocsOpen(true)}>{t('docsButton')}</button>
+              {dbAvailable ? <button className="ghost small" onClick={() => setDbOpen(true)}>{t('dbMenu')}</button> : null}
               {thread.length ? <button className="ghost small" onClick={() => setShowStart(true)}>{t('startOpen')}</button> : null}
               <button className="ghost small" onClick={() => setSettingsFor({})}>{t('editTeam')}</button>
             </div>
