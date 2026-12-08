@@ -54,8 +54,12 @@ test('over HTTP: token check, status, mark, backup then apply, a failed check ch
     if (url.endsWith(`/projects/${REF}`)) return reply(200, { name: 'myg', status: 'ACTIVE_HEALTHY' });
     const { query } = JSON.parse(init?.body ?? '{}') as { query: string };
     sent.push(query);
-    if (query.includes("to_regclass('agent_desk.migrations')")) return reply(201, [{ ok: ledger.size > 0 }]);
-    if (query.includes("to_regclass('supabase_migrations")) return reply(201, [{ ok: false }]);
+    if (query.includes("to_regclass('agent_desk.migrations') is not null as ledger")) return reply(201, [{ ledger: ledger.size > 0, cli: false }]);
+    if (query.includes('union all') || (query.startsWith("select '") && query.includes('agent_desk_check'))) {
+      // the batched checks
+      const rows = [...query.matchAll(/select '(\d+)' as version/g)].map(match => ({ version: match[1], applied: match[1] === '002' ? noteColumn : false }));
+      return reply(201, rows);
+    }
     if (query.startsWith('select version, applied_at')) return reply(201, [...ledger].map(([version, live]) => ({ version, applied_at: '2026-12-08', checksum: 'x', rolled_back_at: live ? null : '2026-12-08' })));
     if (query.includes("column_name = 'note'") && !query.includes('begin;')) return reply(201, [{ applied: noteColumn }]);
     if (query === 'select false as applied') return reply(201, [{ applied: false }]);

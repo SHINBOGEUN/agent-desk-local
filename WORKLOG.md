@@ -608,3 +608,12 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - A failed backup query used to escape the apply step and reach the user as "internal error". It is now in the log ("the backup could not be taken, so nothing was applied: …") and goes to Telegram.
 - Any other Supabase error in a DB action comes back as `502 Supabase: <message>`.
 - First real run on MOYEOGO (myg): the checks show 1–24 applied and 25–31 not applied.
+
+## Round 90 — DB status in three requests instead of thirty-three
+
+- The DB panel took long to open on MOYEOGO. Status asked Supabase once per migration check (31) plus four history queries, one after another.
+- Now:
+  1. one query sees which history tables exist;
+  2. only the existing ones are read;
+  3. all checks go in one read-only `union all` query.
+- If the batched query fails (one broken check), it falls back to one query per check, so the broken one is named.

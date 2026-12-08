@@ -189,25 +189,46 @@ export class SupabaseDb {
 
   /** Where each migration stands: the ledger, Supabase's own history, then the migration's check. */
   async status(migrations: readonly MigrationFile[]): Promise<MigrationStatus[]> {
-    const ledger = new Map<string, { applied_at: string; checksum: string; rolled_back_at: string | null }>();
-    const [hasLedger] = await this.query<{ ok: boolean }>(`select to_regclass('agent_desk.migrations') is not null as ok`, true);
-    if (hasLedger?.ok) for (const row of await this.query<{ version: string; applied_at: string; checksum: string; rolled_back_at: string | null }>('select version, applied_at::text, checksum, rolled_back_at::text from agent_desk.migrations', true)) ledger.set(row.version, row);
-    const cli = new Set<string>();
-    const [hasCli] = await this.query<{ ok: boolean }>(`select to_regclass('supabase_migrations.schema_migrations') is not null as ok`, true);
-    if (hasCli?.ok) for (const row of await this.query<{ version: string }>('select version from supabase_migrations.schema_migrations', true)) cli.add(row.version);
-    const result: MigrationStatus[] = [];
+    const histories = await this.#histories();
+    const ledger = new Map(histories.ledger.map(row => [row.version, row]));
+    const cli = new Set(histories.cli);
+    const result = new Map<string, MigrationStatus>();
+    const toCheck: MigrationFile[] = [];
     for (const migration of migrations) {
       const base = { version: migration.version, name: migration.name, hasCheck: !!migration.check, hasRollback: !!migration.rollback, changedSinceApply: false };
       const row = ledger.get(migration.version);
-      if (row && !row.rolled_back_at) { result.push({ ...base, state: 'applied', how: 'ledger', appliedAt: row.applied_at, changedSinceApply: row.checksum !== migration.checksum }); continue; }
-      if (cli.has(migration.version)) { result.push({ ...base, state: 'applied', how: 'supabase', appliedAt: null }); continue; }
-      if (!migration.check) { result.push({ ...base, state: 'unknown', how: null, appliedAt: null }); continue; }
-      try {
-        const [check] = await this.query<{ applied: boolean }>(stripSemicolon(migration.check), true);
-        result.push({ ...base, state: check?.applied ? 'applied' : 'pending', how: check?.applied ? 'check' : null, appliedAt: null });
-      } catch (error) { result.push({ ...base, state: 'unknown', how: null, appliedAt: null, problem: `check failed: ${error instanceof Error ? error.message : String(error)}` }); }
+      if (row && !row.rolled_back_at) result.set(migration.version, { ...base, state: 'applied', how: 'ledger', appliedAt: row.applied_at, changedSinceApply: row.checksum !== migration.checksum });
+      else if (cli.has(migration.version)) result.set(migration.version, { ...base, state: 'applied', how: 'supabase', appliedAt: null });
+      else if (!migration.check) result.set(migration.version, { ...base, state: 'unknown', how: null, appliedAt: null });
+      else toCheck.push(migration);
     }
-    return result;
+    const settle = (migration: MigrationFile, applied: boolean | null, problem?: string): void => {
+      const base = { version: migration.version, name: migration.name, hasCheck: true, hasRollback: !!migration.rollback, changedSinceApply: false };
+      result.set(migration.version, applied === null ? { ...base, state: 'unknown', how: null, appliedAt: null, ...(problem ? { problem } : {}) } : { ...base, state: applied ? 'applied' : 'pending', how: applied ? 'check' : null, appliedAt: null });
+    };
+    if (toCheck.length) {
+      // all checks in one read-only query; if one of them breaks it, fall back to one query per check
+      const union = toCheck.map(migration => `select ${quote(migration.version)} as version, (select applied from (\n${stripSemicolon(migration.check!)}\n) as agent_desk_check limit 1) as applied`).join('\nunion all\n');
+      try {
+        const rows = await this.query<{ version: string; applied: boolean | null }>(union, true);
+        const byVersion = new Map(rows.map(row => [row.version, row.applied]));
+        for (const migration of toCheck) settle(migration, byVersion.get(migration.version) ?? false);
+      } catch {
+        for (const migration of toCheck) {
+          try { const [check] = await this.query<{ applied: boolean }>(stripSemicolon(migration.check!), true); settle(migration, !!check?.applied); }
+          catch (error) { settle(migration, null, `check failed: ${error instanceof Error ? error.message : String(error)}`); }
+        }
+      }
+    }
+    return migrations.map(migration => result.get(migration.version)!);
+  }
+
+  /** The two histories: one query to see which tables exist, then only the ones that do. */
+  async #histories(): Promise<{ ledger: { version: string; applied_at: string; checksum: string; rolled_back_at: string | null }[]; cli: string[] }> {
+    const [exists] = await this.query<{ ledger: boolean; cli: boolean }>(`select to_regclass('agent_desk.migrations') is not null as ledger, to_regclass('supabase_migrations.schema_migrations') is not null as cli`, true);
+    const ledger = exists?.ledger ? await this.query<{ version: string; applied_at: string; checksum: string; rolled_back_at: string | null }>('select version, applied_at::text, checksum, rolled_back_at::text from agent_desk.migrations', true) : [];
+    const cli = exists?.cli ? (await this.query<{ version: string }>('select version from supabase_migrations.schema_migrations', true)).map(row => row.version) : [];
+    return { ledger, cli };
   }
 
   /** What the migration touches, as it is now: definitions, policies, triggers, columns and rows (capped). */
