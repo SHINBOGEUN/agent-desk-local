@@ -8,6 +8,9 @@ import type { PreviewPlan } from '#project';
 
 const MAX_LINES = 200;
 
+/** NO_COLOR alone: Node warns on every child when FORCE_COLOR is also set. */
+function withoutForceColor(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv { const { FORCE_COLOR: _drop, ...rest } = env; return rest; }
+
 export interface PreviewState {
   project: string | null;
   status: 'idle' | 'starting' | 'running' | 'exited';
@@ -46,8 +49,8 @@ export class PreviewProcess {
     const child = spawn(plan.command, {
       cwd: project, shell: true, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
       // no CI flag: it turns off Metro's reloads (and stdin is closed anyway, so nothing waits for keys);
-      // no colour keeps the log readable; BROWSER=none keeps dev servers from opening a window on the PC
-      env: { ...env, ...plan.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none' },
+      // NO_COLOR keeps the log readable; BROWSER=none keeps dev servers from opening a window on the PC
+      env: { ...withoutForceColor(env), ...plan.env, NO_COLOR: '1', BROWSER: 'none' },
       detached: this.#platform !== 'win32',
     });
     this.#child = child;
