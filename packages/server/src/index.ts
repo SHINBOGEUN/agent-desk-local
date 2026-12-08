@@ -866,7 +866,8 @@ export function createServer(options: ServerOptions): LocalServer {
         if (device) throw new HttpError(403, 'this can only be done on the PC');
         const value = typeof body.token === 'string' ? body.token.trim() : '';
         if (!value) { delete supa.token; } else {
-          if (!/^sbp_[A-Za-z0-9_]{20,}$/.test(value)) throw new HttpError(422, 'that does not look like a Supabase access token (it starts with sbp_)');
+          // classic tokens start with sbp_; scoped tokens may look different, so only the shape is checked here and Supabase decides
+          if (!/^[A-Za-z0-9_.-]{20,}$/.test(value)) throw new HttpError(422, 'that does not look like a Supabase access token');
           const ref = refFor(project);
           if (ref) { try { await new SupabaseDb({ token: value, ref, ...(options.supabaseFetch ? { fetch: options.supabaseFetch } : {}) }).project(); } catch (error) { throw new HttpError(422, error instanceof Error ? error.message : String(error)); } }
           supa.token = value;

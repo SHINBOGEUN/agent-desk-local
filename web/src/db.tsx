@@ -74,7 +74,7 @@ export function DbPanel({ project, onPhone, onDraft, onClose }: { project: strin
                   ) : <li>{t('dbRefFound', { ref: view.ref })}</li>}
                   {!view.tokenSet ? (
                     <li>{t('dbTokenStep')}
-                      {onPhone ? <p className="muted small">{t('dbPcOnly')}</p> : <div className="tg-row"><input type="password" value={token} placeholder="sbp_..." onChange={event => setToken(event.target.value)} /><button className="primary" disabled={!!busy || !token.trim()} onClick={() => { void act('token', { action: 'token', token }); }}>{t('dbConnect')}</button></div>}
+                      {onPhone ? <p className="muted small">{t('dbPcOnly')}</p> : <div className="tg-row"><input type="password" value={token} placeholder="sbp_... / token" onChange={event => setToken(event.target.value)} /><button className="primary" disabled={!!busy || !token.trim()} onClick={() => { void act('token', { action: 'token', token }); }}>{t('dbConnect')}</button></div>}
                     </li>
                   ) : null}
                 </ol>
