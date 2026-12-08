@@ -602,3 +602,9 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 ## Round 88 — Check SQL that ends in a comment
 
 - The check is embedded as `(select applied from (<check>) ...)`. A check whose last line is a `-- comment` would comment out the closing parenthesis. It now sits on its own lines, and the final semicolon is removed even when a comment follows it. Test added.
+
+## Round 89 — DB errors say what happened
+
+- A failed backup query used to escape the apply step and reach the user as "internal error". It is now in the log ("the backup could not be taken, so nothing was applied: …") and goes to Telegram.
+- Any other Supabase error in a DB action comes back as `502 Supabase: <message>`.
+- First real run on MOYEOGO (myg): the checks show 1–24 applied and 25–31 not applied.

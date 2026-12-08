@@ -885,6 +885,7 @@ export function createServer(options: ServerOptions): LocalServer {
       if (dbBusy) throw new HttpError(409, 'a database step is already running');
       dbBusy = true;
       try { return send(res, 200, await dbAct(project, body)); }
+      catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(502, `Supabase: ${error instanceof Error ? error.message : String(error)}`); }
       finally { dbBusy = false; }
     }
     if (method === 'GET' && p === '/api/preview') {
@@ -1334,7 +1335,9 @@ export function createServer(options: ServerOptions): LocalServer {
       const plan = applySql(migration, null);
       if ('error' in plan) { log.push(`${version}: ${plan.error}`); return false; }
       // the state before, saved on this PC
-      const saved = await db.backup(migration);
+      let saved: Record<string, unknown>;
+      try { saved = await db.backup(migration); }
+      catch (error) { log.push(`${version}: the backup could not be taken, so nothing was applied: ${error instanceof Error ? error.message : String(error)}`); say(`❌ ${version} 백업 실패로 적용하지 않았습니다.`); return false; }
       fs.mkdirSync(backupDir(ref), { recursive: true });
       const file = path.join(backupDir(ref), `${new Date().toISOString().replace(/[:.]/g, '-')}_${version}.json`);
       fs.writeFileSync(file, `${JSON.stringify(saved, null, 2)}\n`);
