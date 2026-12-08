@@ -129,6 +129,12 @@ export const api = {
   autopilotStart: (body: { project: string; items: string[]; commit: boolean; push: boolean; untilEnd: boolean; supervise: boolean; lang: 'en' | 'ko' }): Promise<{ autopilot: Autopilot }> => request('POST', '/api/autopilot/start', body),
   autopilotStop: (now: boolean, resume = false): Promise<{ autopilot: Autopilot | null }> => request('POST', '/api/autopilot/stop', { now, resume }),
   todo: (project: string): Promise<TodoPlan> => request('GET', `/api/project/todo?path=${encodeURIComponent(project)}`),
+  checks: (project: string): Promise<CheckList> => request('GET', `/api/project/checks?path=${encodeURIComponent(project)}`),
+  checkEdit: (project: string, id: string, change: { status?: CheckStatus; note?: string; remove?: boolean }): Promise<CheckList> => request('POST', '/api/project/checks', { project, op: 'edit', id, ...change }),
+  checkAdd: (project: string, text: string): Promise<CheckList> => request('POST', '/api/project/checks', { project, op: 'add', text }),
+  checkImport: (project: string): Promise<CheckList & { added: number }> => request('POST', '/api/project/checks', { project, op: 'import' }),
+  docs: (project: string): Promise<{ files: DocFile[] }> => request('GET', `/api/project/docs?path=${encodeURIComponent(project)}`),
+  doc: (project: string, file: string): Promise<{ text: string }> => request('GET', `/api/project/doc?path=${encodeURIComponent(project)}&file=${encodeURIComponent(file)}`),
   todoAdd: (project: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'add', items, lang }),
   todoReplace: (project: string, goal: string, items: NewTodo[], lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'replace', goal, items, lang }),
   todoEdit: (project: string, edit: { id: string; status?: TodoStatus; title?: string; detail?: string; request?: string; note?: string; remove?: boolean }, lang: 'en' | 'ko'): Promise<TodoPlan> => request('POST', '/api/project/todo', { project, op: 'edit', ...edit, lang }),
@@ -183,3 +189,7 @@ export interface NewTodo { title: string; request: string; detail?: string; phas
 export interface GitState { repo: boolean; branch: string | null; upstream: string | null; ahead: number; behind: number; files: { path: string; code: string; untracked: boolean; secret: boolean; harness: boolean }[]; language: 'en' | 'ko'; push: boolean; suggested: string; suggestedProblems: string[]; runFiles: string[] }
 export interface Autopilot { project: string; items: string[]; options: { commit: boolean; push: boolean; untilEnd: boolean; supervise: boolean; lang: 'en' | 'ko' }; questions: { id: string; item: string; title: string; runId: number; question: string; options: { label: string; action: string }[]; askedAt: string; answer?: number; via?: string }[]; state: 'running' | 'stopping' | 'waiting' | 'stopped' | 'done'; resumeAt?: string; resumeRun?: { item: string; runId: number }; current: string | null; log: { item: string; title: string; runId: number | null; status: string; commit?: string; pushed?: boolean; note?: string }[]; reason?: string; startedAt: string }
 export interface TelegramStatus { configured: boolean; linked: boolean; linkCode: string | null; error: string | null; bot: string | null }
+export type CheckStatus = 'open' | 'ok' | 'fail' | 'skip';
+export interface CheckItem { id: string; text: string; runId: number | null; status: CheckStatus; note?: string; addedAt: string; doneAt?: string }
+export interface CheckList { items: CheckItem[]; updatedAt: string | null }
+export interface DocFile { path: string; size: number; modifiedAt: string }

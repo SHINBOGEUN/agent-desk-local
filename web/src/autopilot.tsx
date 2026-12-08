@@ -91,7 +91,7 @@ export function AutopilotBanner({ pilot, project, onChanged, onOpenRun }: { pilo
         {live ? <button className="small ghost danger" onClick={() => { void stop(true); }}>{t('apStopNow')}</button> : <button className="small ghost" onClick={() => setHidden(pilot.startedAt)}>{t('close')}</button>}
       </div>
       {!live && pilot.reason ? <p className="ap-reason">{pilot.reason}</p> : null}
-      {pilot.questions.filter(question => question.answer === undefined).map(question => (
+      {(pilot.questions ?? []).filter(question => question.answer === undefined).map(question => (
         <div key={question.id} className="ap-question">
           <div className="ap-q-head"><span className="todo-id">{question.item}</span> {question.title} <button className="link" onClick={() => onOpenRun(question.runId)}>#{question.runId}</button></div>
           <p>{question.question}</p>

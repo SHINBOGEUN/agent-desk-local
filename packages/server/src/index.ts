@@ -11,8 +11,8 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime } from '#project';
-import type { NewTodo, TodoPlan, TodoStatus } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime, loadChecks, addChecks, editCheck, checksFromReport, listDocs, readDoc } from '#project';
+import type { CheckStatus, NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { DEFAULT_SWITCH_AT_PERCENT, applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, runSupervisor, writeMachineSettings, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
 import type { Limits } from '#service';
@@ -62,7 +62,7 @@ interface ActiveRun {
   pending: { question: UserQuestion; resolve(answer: string): void; id?: string } | null;
 }
 
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const REVIEWS = new Set(['always', 'auto', 'never', 'self']);
 const RUNTIMES = new Set(['codex', 'claude', 'fake']);
 const MODES = new Set<string>(RUNTIME_MODES);
@@ -186,6 +186,7 @@ export function createServer(options: ServerOptions): LocalServer {
         if (!started) rejectId(error as Error);
       }).finally(() => {
         active = null;
+        if (started && finished?.ok) { try { addChecks(project, finished.runId, checksFromReport(finished.result as never)); } catch { /* the run result stands */ } }
         // a run you started yourself: say how it ended (the autopilot sends its own lines)
         if (started && !hooks.answer && finished?.ok) void telegram.send(runDoneText({ project, runId: finished.runId, request, result: finished.result as never }, language === 'en' ? 'en' : 'ko'));
         if (started) hooks.onFinish?.(finished);
@@ -824,6 +825,33 @@ export function createServer(options: ServerOptions): LocalServer {
       if (!commit.ok) return send(res, 422, { ok: false, error: commit.output, commit });
       const push = body.push === true ? pushBranch(project) : null;
       return send(res, 200, { ok: true, commit, ...(push ? { push } : {}), info: gitInfo(project) });
+    }
+    if (method === 'GET' && p === '/api/project/checks') {
+      return send(res, 200, loadChecks(projectDir(url.searchParams.get('path'))));
+    }
+    if (method === 'POST' && p === '/api/project/checks') {
+      const body = await readBody(req);
+      const project = projectDir(body.project);
+      try {
+        if (body.op === 'add' && typeof body.text === 'string') return send(res, 200, addChecks(project, null, [body.text]).list);
+        if (body.op === 'import') {
+          // earlier runs' unverified lines, oldest first, so a list started today still has what is left to check
+          const runs = withStore(store => store.listRuns(project, 200)).filter(run => run.status !== 'running').reverse();
+          let added = 0;
+          for (const run of runs) added += addChecks(project, run.id, checksFromReport(withStore(store => store.getReport(run.id)) as never)).added;
+          return send(res, 200, { ...loadChecks(project), added });
+        }
+        if (body.op === 'edit' && typeof body.id === 'string') return send(res, 200, editCheck(project, { id: body.id, ...(typeof body.status === 'string' ? { status: body.status as CheckStatus } : {}), ...(typeof body.note === 'string' ? { note: body.note } : {}), ...(body.remove === true ? { remove: true } : {}) }));
+      } catch (error) { throw new HttpError(422, error instanceof Error ? error.message : String(error)); }
+      throw new HttpError(400, 'op must be add (with text), import or edit (with id)');
+    }
+    if (method === 'GET' && p === '/api/project/docs') {
+      return send(res, 200, { files: listDocs(projectDir(url.searchParams.get('path'))) });
+    }
+    if (method === 'GET' && p === '/api/project/doc') {
+      const read = readDoc(projectDir(url.searchParams.get('path')), url.searchParams.get('file') ?? '');
+      if (!read.ok) throw new HttpError(404, read.error);
+      return send(res, 200, { text: read.text });
     }
     if (method === 'GET' && p === '/api/project/todo') {
       return send(res, 200, loadTodo(projectDir(url.searchParams.get('path'))));

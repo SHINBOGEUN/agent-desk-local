@@ -159,6 +159,30 @@ test('Telegram as a chat: a message becomes a request to the last project after 
   } finally { await server.close(); }
 });
 
+test('hand checks and project documents over HTTP', async () => {
+  const project = tmp();
+  fs.mkdirSync(path.join(project, 'docs'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'docs', 'USER_MANUAL.md'), '# 매뉴얼');
+  const { server, port, token } = await start(new FakeRuntime({ scripts: {} }));
+  try {
+    const added = JSON.parse((await call(port, 'POST', '/api/project/checks', { token, body: { project, op: 'add', text: '폰에서 로그인 확인' } })).body) as { items: { id: string; status: string }[] };
+    assert.deepEqual(added.items.map(item => [item.id, item.status]), [['C1', 'open']]);
+    const failed = JSON.parse((await call(port, 'POST', '/api/project/checks', { token, body: { project, op: 'edit', id: 'C1', status: 'fail', note: '버튼이 안 눌림' } })).body) as { items: { status: string; note: string }[] };
+    assert.deepEqual([failed.items[0]!.status, failed.items[0]!.note], ['fail', '버튼이 안 눌림']);
+    assert.equal((await call(port, 'POST', '/api/project/checks', { token, body: { project, op: 'edit', id: 'C1', status: 'maybe' } })).status, 422);
+    assert.equal((await call(port, 'POST', '/api/project/checks', { token, body: { project, op: 'nope' } })).status, 400);
+    const imported = JSON.parse((await call(port, 'POST', '/api/project/checks', { token, body: { project, op: 'import' } })).body) as { added: number };
+    assert.equal(imported.added, 0);
+    const list = JSON.parse((await call(port, 'GET', `/api/project/checks?path=${encodeURIComponent(project)}`)).body) as { items: unknown[] };
+    assert.equal(list.items.length, 1);
+    const docs = JSON.parse((await call(port, 'GET', `/api/project/docs?path=${encodeURIComponent(project)}`)).body) as { files: { path: string }[] };
+    assert.deepEqual(docs.files.map(file => file.path), ['docs/USER_MANUAL.md']);
+    const doc = JSON.parse((await call(port, 'GET', `/api/project/doc?path=${encodeURIComponent(project)}&file=docs/USER_MANUAL.md`)).body) as { text: string };
+    assert.equal(doc.text, '# 매뉴얼');
+    assert.equal((await call(port, 'GET', `/api/project/doc?path=${encodeURIComponent(project)}&file=${encodeURIComponent('../x.md')}`)).status, 404);
+  } finally { await server.close(); }
+});
+
 test('an answered question lets the run continue', async () => {
   const project = tmp();
   const runtime = new FakeRuntime({ scripts: { lead: [script([{ ask: { question: 'Which port?' } }, { report: answerReport }])], builder: [] } });

@@ -12,10 +12,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'git push가 실패했습니다. 위 메시지를 확인하세요. (푸시 없이 하려면 -NoPush)' }
     } else { Write-Host '[1/4] git push 건너뜀' }
 
-    # web/package-lock.json changed since the last install (a new package was added): install first
+    # web/package.json or its lock changed since the last install (a new package was added): install first
+    $pkg = Join-Path $root 'web\package.json'
     $lock = Join-Path $root 'web\package-lock.json'
     $installed = Join-Path $root 'web\node_modules\.package-lock.json'
-    if (-not (Test-Path $installed) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $installed).LastWriteTime)) {
+    if (-not (Test-Path $installed) -or ((Get-Item $lock).LastWriteTime -gt (Get-Item $installed).LastWriteTime) -or ((Get-Item $pkg).LastWriteTime -gt (Get-Item $installed).LastWriteTime)) {
         Write-Host '[2/4] 대시보드 패키지 설치 ...'
         & npm.cmd --prefix web install
         if ($LASTEXITCODE -ne 0) { throw '패키지 설치가 실패했습니다.' }

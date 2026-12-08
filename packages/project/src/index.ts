@@ -86,3 +86,5 @@ export * from './edit.ts';
 export * from './start.ts';
 export * from './todo.ts';
 export * from './git-commit.ts';
+export * from './checks.ts';
+export * from './docs.ts';

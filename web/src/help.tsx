@@ -37,6 +37,14 @@ const KO: Section[] = [
     '비밀 파일(.env, keystore, google-services.json 등)은 커밋할 수 없습니다. 따로 옮기세요.',
     '결과가 마음에 들지 않으면 "되돌리기 미리 보기" → "되돌리기"로 그 실행의 변경을 취소합니다.',
     '원격 DB(Supabase 등) 적용과 실기기 확인은 하네스가 하지 않습니다. 직접 하고 할 일에 체크하세요.',
+    '위쪽 브랜치 표시: 커밋 안 한 파일 수(변경 n)와 푸시 안 한 커밋 수(↑n). 마우스를 올리면 자세히 보입니다.',
+  ] },
+  { title: '직접 확인과 문서', items: [
+    '"직접 확인": 실행이 스스로 확인하지 못한 것(실기기, 운영 서비스 등)이 자동으로 모입니다. 폰으로 테스트하면서 됨 / 안 됨 / 건너뛰기로 표시하세요.',
+    '"안 됨"에 상황을 적어 두고 [수정 요청 만들기]를 누르면 입력창에 요청이 채워집니다. 여러 개를 모아 한 번에 보낼 수도 있습니다.',
+    '처음 열면 "지난 실행에서 확인 못 한 것 가져오기"로 예전 실행의 항목도 불러올 수 있습니다.',
+    '"문서": 프로젝트의 README와 docs 문서를 바로 읽습니다. Mermaid 흐름도는 그림으로 보입니다.',
+    '리뷰 제안은 [할일에 추가]로 쌓아 두거나 [무시]할 수 있습니다. 바로 다음 요청으로 보내면 제안이 다시 제안을 낳기 쉽습니다.',
   ] },
   { title: '문제가 생기면', items: [
     '로그인 만료(auth): 터미널에서 codex login 또는 claude의 /login 후 "이어서 하기".',
@@ -77,6 +85,14 @@ const EN: Section[] = [
     'Secrets (.env, keystores, google-services.json, ...) cannot be committed; move them another way.',
     'To undo a run\'s changes: "Preview revert" → "Revert".',
     'Applying to a remote database and checking on real devices is up to you; tick the to-do when done.',
+    'The branch chip at the top: files not committed (n changed) and commits not pushed (↑n). Hover for details.',
+  ] },
+  { title: 'Hand checks and documents', items: [
+    '"Hand checks" collects what runs could not check themselves (a real phone, the live service). Mark each one works / did not work / skip while you test.',
+    'Write what happened on a failed one and press [Ask for a fix]: the request fills the composer. Several can go in one request.',
+    'The first time, "Bring in what earlier runs left unchecked" adds the older runs too.',
+    '"Docs" reads the project README and docs/ files; Mermaid diagrams are drawn.',
+    'Review suggestions can go to the to-do list or be ignored. Sending them straight back as a request tends to produce more suggestions.',
   ] },
   { title: 'When something goes wrong', items: [
     'Login expired (auth): run codex login or /login in claude, then "Resume".',

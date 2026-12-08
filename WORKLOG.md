@@ -462,3 +462,35 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 ## Round 81 — Top-bar usage refreshes by itself
 
 - The Codex usage in the top bar was read once, when the page loaded. It now reads again every 2 minutes while the tab is visible, and right away when the tab becomes visible again. A failed read keeps the last value. The server already caches the reading for 20 seconds.
+
+## Round 82 — Hand checks, project documents, review suggestions to the to-do list, Git state
+
+**Hand checks** (`packages/project/src/checks.ts`, `web/src/checks.tsx`)
+- Every finished run adds what it could not check (the builder's unverified lines, without per-requirement echoes) to `.agent-desk/checks.json`. A line still open or failed is not added twice (spacing and a final period are ignored).
+- "직접 확인 n" in the chat header opens the list. It has three tabs: to check / did not work / done.
+  - Each check can be marked works, did not work (with a note on what happened), or skip.
+  - A failed check, or all failed ones together, becomes a fix request in the composer, with the notes and run numbers.
+  - "지난 실행에서 확인 못 한 것 가져오기" back-fills from the last 200 runs.
+- API: `GET /api/project/checks`; `POST /api/project/checks` with `{op: add | import | edit}`. At most 300 checks; finished ones are dropped first.
+
+**Project documents** (`packages/project/src/docs.ts`, `web/src/docs.tsx`, `web/src/mermaid-view.tsx`)
+- "문서" opens the project's Markdown files: the top level, then docs/, then the rest. Dot folders, node_modules, build, android and ios folders are skipped, with at most 400 files at depth 5.
+- Rendered as React elements: headings, tables, task lists, quotes, code. Relative .md links open in the viewer.
+- Mermaid fences are drawn by `mermaid` (new web dependency), loaded only when a diagram appears, with `securityLevel: 'strict'` and the dark theme.
+- `GET /api/project/doc` reads only Markdown inside the project (real path checked), with a 1 MB limit.
+- `scripts/update.ps1` now also installs when web/package.json is newer than the last install, so the new package arrives with the next update.
+- CSP: style-src allows inline styles (Mermaid's SVG) and the two font hosts index.html already used. Before this, the Pretendard and JetBrains Mono stylesheets were blocked by the dashboard's own CSP.
+
+**Review suggestions**
+- Next to "선택한 n개로 다음 요청 쓰기":
+  - "n개 할일에 추가" adds them under the phase "리뷰 제안", with the run number in the request;
+  - "무시" folds them away for that run (remembered in the browser), with "다시 보기".
+
+**Git state**
+- A chip after the project picker shows the branch, "변경 n" (files not committed, harness files excluded), ↑ to push and ↓ behind. A tooltip gives the words.
+- It refreshes every minute while visible, when the tab comes back, and when a run ends. It is hidden below 1320px.
+- The chat header's 시작하기 and 팀 설정 편집 moved into a "⋯" menu, so the header stays one row.
+
+**Fixes**: the autopilot banner no longer breaks when an older server sends no `questions`.
+
+**Tests**: 315 passing (checks: dedupe, marking, back-fill and endpoints; docs: listing order, skipped folders, path escapes).

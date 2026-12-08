@@ -16,6 +16,9 @@ import { AutopilotBanner, useAutopilot } from './autopilot.tsx';
 import { CommitDialog } from './commit.tsx';
 import { HelpPanel } from './help.tsx';
 import { TelegramButton } from './telegram.tsx';
+import { ChecksPanel, useChecks } from './checks.tsx';
+import { DocsPanel } from './docs.tsx';
+import { GitChip } from './git-chip.tsx';
 import { Md, plainFirst } from './md.tsx';
 
 /** Set when a project was just imported with "survey right after": the run view starts the survey once. */
@@ -139,11 +142,17 @@ function List({ title, items }: { title: string; items: string[] }) {
 }
 
 /** Review suggestions with checkboxes: the picked ones become a draft of the next request (sent only when the user sends it). */
-function Suggestions({ items: raw, onFollowUp }: { items: string[]; onFollowUp?: ((items: string[]) => void) | undefined }) {
+const DISMISSED_KEY = 'agent-desk.dismissed-suggestions';
+function dismissedRuns(): number[] { try { const raw = JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]') as unknown; return Array.isArray(raw) ? raw.filter((id): id is number => Number.isInteger(id)) : []; } catch { return []; } }
+
+function Suggestions({ items: raw, runId, onFollowUp, onAddTodos }: { items: string[]; runId?: number | undefined; onFollowUp?: ((items: string[]) => void) | undefined; onAddTodos?: ((items: string[]) => Promise<void>) | undefined }) {
   const { t } = useI18n();
   const items = raw.filter(item => item.trim());
   const [picked, setPicked] = useState<boolean[]>(() => items.map(() => true));
+  const [dismissed, setDismissed] = useState(() => runId !== undefined && dismissedRuns().includes(runId));
+  const [added, setAdded] = useState(0);
   if (!items.length) return null;
+  if (dismissed) return <p className="muted small">{t('suggestionsDismissed', { n: items.length })} <button className="link" onClick={() => { try { localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissedRuns().filter(id => id !== runId))); } catch { /* only this view */ } setDismissed(false); }}>{t('suggestionsShow')}</button></p>;
   if (!onFollowUp) return <List title={t('suggestions')} items={items} />;
   const chosen = items.filter((_, index) => picked[index]);
   return (
@@ -152,7 +161,11 @@ function Suggestions({ items: raw, onFollowUp }: { items: string[]; onFollowUp?:
       <ul className="pick-list">{items.map((item, index) => (
         <li key={index}><label><input type="checkbox" checked={picked[index] ?? false} onChange={event => { const on = event.target.checked; setPicked(list => list.map((value, at) => (at === index ? on : value))); }} /><span>{item}</span></label></li>
       ))}</ul>
-      <button disabled={!chosen.length} onClick={() => onFollowUp(chosen)}>{t('followUpDraft', { n: chosen.length })}</button>
+      <div className="draft-actions">
+        <button disabled={!chosen.length} onClick={() => onFollowUp(chosen)}>{t('followUpDraft', { n: chosen.length })}</button>
+        {onAddTodos ? <button className="ghost" disabled={!chosen.length || added > 0} onClick={() => { void onAddTodos(chosen).then(() => setAdded(chosen.length)); }}>{added ? t('suggestionsAdded', { n: added }) : t('suggestionsToTodo', { n: chosen.length })}</button> : null}
+        {runId !== undefined ? <button className="ghost" onClick={() => { try { localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissedRuns(), runId].slice(-500))); } catch { /* only this view */ } setDismissed(true); }}>{t('suggestionsDismiss')}</button> : null}
+      </div>
     </div>
   );
 }
@@ -319,7 +332,7 @@ function ReportCard({ report, workflow, onFollowUp, onDraft, onAddTodo }: { repo
 }
 
 /** The longer, secondary parts of a report (plan, research, review and its suggestions), shown beside the result. */
-function ReportExtras({ report, onFollowUp }: { report: RunReport | null; onFollowUp?: ((items: string[]) => void) | undefined }) {
+function ReportExtras({ report, runId, onFollowUp, onAddTodos }: { report: RunReport | null; runId?: number | undefined; onFollowUp?: ((items: string[]) => void) | undefined; onAddTodos?: ((items: string[]) => Promise<void>) | undefined }) {
   const { t } = useI18n();
   if (!report) return null;
   const { plan, review } = report;
@@ -329,7 +342,7 @@ function ReportExtras({ report, onFollowUp }: { report: RunReport | null; onFoll
       {plan ? <div className="section"><div className="label">{t('planTitle')}</div><p className="prose">{plan.approach}</p><List title={t('planSteps')} items={plan.steps} /><List title={t('planRisks')} items={plan.risks} /></div> : null}
       {review ? <div className="section"><div className="label">{t('reviewTitle')} <span className={`badge tone-${review.verdict === 'PASS' ? 'success' : 'danger'}`}>{['PASS', 'REDO', 'BLOCKED'].includes(review.verdict) ? t(`verdict_${review.verdict}` as 'verdict_PASS') : review.verdict}</span></div>
         {review.blocking.length ? <ul>{review.blocking.map((finding, index) => <li key={index}>{finding.file ? <span className="mono">{finding.file}{finding.line ? `:${finding.line}` : ''} </span> : null}{finding.reason}<div className="muted">{finding.evidence}</div></li>)}</ul> : null}
-        <Suggestions items={review.optional} onFollowUp={onFollowUp} /></div> : null}
+        <Suggestions key={runId} items={review.optional} runId={runId} onFollowUp={onFollowUp} onAddTodos={onAddTodos} /></div> : null}
       {report.reviewSkipped ? <p className="muted">{t('reviewSkipped', { reason: report.reviewSkipped })}</p> : null}
     </div>
   );
@@ -578,6 +591,7 @@ function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onF
           </div>
         ) : null}
       </div>
+      {entry && !entry.bench ? <GitChip project={entry.path} activeRunId={activeRunId} /> : null}
       <nav className="tabs" aria-label="Agent Desk">
         {tabs.map(([id, key]) => <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => onTab(id)}>{t(key)}</button>)}
       </nav>
@@ -621,10 +635,10 @@ function useRunFollow(run: RunRow | null, onDone?: () => void): RunData {
 }
 
 /** The selected run: what was asked, the agent scene or role timeline, and the result with its follow-up actions. */
-function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTarget, onFollowUp, onDraft, onAddTodo, onCommit, onKeepUnverified }: {
+function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTarget, onFollowUp, onDraft, onAddTodo, onAddTodos, onCommit, onKeepUnverified }: {
   run: RunRow; data: RunData; live: boolean; canResume: boolean; onResume: (run: RunRow) => void;
   projectSkills: string[]; onOpenTarget: (target: string) => void; onFollowUp: (runId: number, items: string[]) => void;
-  onDraft: (text: string) => void; onAddTodo: (step: NextStep) => Promise<void>;
+  onDraft: (text: string) => void; onAddTodo: (step: NextStep) => Promise<void>; onAddTodos: (runId: number, items: string[]) => Promise<void>;
   onCommit: () => void; onKeepUnverified: (runId: number, items: string[]) => Promise<void>;
 }) {
   const { t, lang } = useI18n();
@@ -741,7 +755,7 @@ function RunPane({ run, data, live, canResume, onResume, projectSkills, onOpenTa
                   targetsFor={cause => feedbackTargets(cause, { skillsRead: skills.map(entry => entry.skill), projectSkills, roles: detail.steps.map(step => step.role) })} /> : null}
               </>
             ) : shownTab === 'review' ? (
-              <ReportExtras report={report} onFollowUp={items => onFollowUp(run.id, items)} />
+              <ReportExtras report={report} runId={run.id} onFollowUp={items => onFollowUp(run.id, items)} onAddTodos={items => onAddTodos(run.id, items)} />
             ) : (
               <div className="steps">
                 {timeline.questions?.filter(question => question.answered).map((question, index) => (
@@ -899,10 +913,19 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
   useEffect(() => { setShowStart(false); }, [project]);
   const draft = (value: string): void => { setText(value); requestAnimationFrame(() => { composer.current?.focus(); }); };
   const addTodo = async (step: NextStep): Promise<void> => { await api.todoAdd(project, [{ title: step.title, request: step.request }], lang); reloadTodo(); };
+  const addTodos = async (runId: number, items: string[]): Promise<void> => {
+    const title = (item: string): string => { const flat = item.replace(/[`*]/g, '').replace(/\s+/g, ' ').trim(); return flat.length > 60 ? `${flat.slice(0, 59)}…` : flat; };
+    await api.todoAdd(project, items.map(item => ({ title: title(item), request: `${item}\n(${lang === 'ko' ? `실행 #${runId}의 리뷰 제안` : `review suggestion from run #${runId}`})`, phase: lang === 'ko' ? '리뷰 제안' : 'Review suggestions' })), lang);
+    reloadTodo();
+  };
   const startTodo = async (item: TodoItem): Promise<void> => { setError(''); await startRun(item.request, { todoId: item.id }); onChanged(); reloadTodo(); };
   // a finished run may have checked an item off
   const activeId = activeHere ? active.runId : null;
-  useEffect(() => { if (activeId === null) reloadTodo(); }, [activeId, reloadTodo]);
+  const { list: checkList, reload: reloadChecks } = useChecks(project);
+  const [checksOpen, setChecksOpen] = useState(false);
+  const [docsOpen, setDocsOpen] = useState(false);
+  useEffect(() => { if (activeId === null) { reloadTodo(); reloadChecks(); } }, [activeId, reloadTodo, reloadChecks]);
+  const openChecks = checkList?.items.filter(item => item.status === 'open' || item.status === 'fail').length ?? 0;
   const survey = async (request: string): Promise<void> => {
     const id = await startRun(request);
     write(SURVEY_KEY(project), String(id));
@@ -945,7 +968,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
       <div className="run-side">
         {showStart || !thread.length ? <StartCard project={project} busy={active !== null} onDraft={draft} onSurvey={survey} onDesign={() => setTodoOpen({ design: true })} onClose={thread.length ? () => setShowStart(false) : undefined} />
           : selected ? <RunPane key={selected.id} run={selected} data={selectedData} live={selected.id === activeRow?.id} canResume={active === null} onResume={run => { void resume(run); }}
-          projectSkills={info?.skills.map(skill => skill.id) ?? []} onOpenTarget={openTarget} onFollowUp={followUp} onDraft={draft} onAddTodo={addTodo}
+          projectSkills={info?.skills.map(skill => skill.id) ?? []} onOpenTarget={openTarget} onFollowUp={followUp} onDraft={draft} onAddTodo={addTodo} onAddTodos={addTodos}
           onCommit={() => setCommitOpen(true)} onKeepUnverified={async (runId, items) => { await api.todoRunNote(project, runId, items, lang); reloadTodo(); }} />
           : null}
       </div>
@@ -955,9 +978,16 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
             <h2>{t('chatTitle')}</h2>
           </div>
           <button className="ghost small push todo-open" onClick={() => setTodoOpen({ design: false })}>{t('todoButton')}{todoPlan?.items.length ? <span className="todo-count">{todoPlan.items.filter(item => item.status === 'done').length}/{todoPlan.items.length}</span> : null}</button>
+          <button className="ghost small todo-open" onClick={() => setChecksOpen(true)} title={t('checksTitle')}>{t('checksButton')}{openChecks ? <span className="todo-count">{openChecks}</span> : null}</button>
+          <button className="ghost small" onClick={() => setDocsOpen(true)}>{t('docsButton')}</button>
           <button className="ghost small" onClick={() => setCommitOpen(true)}>{t('commitButton')}</button>
-          {thread.length ? <button className="ghost small" onClick={() => setShowStart(true)}>{t('startOpen')}</button> : null}
-          <button className="ghost small" onClick={() => setSettingsFor({})}>{t('editTeam')}</button>
+          <details className="more-menu">
+            <summary className="ghost small" aria-label={t('moreMenu')} title={t('moreMenu')}>⋯</summary>
+            <div className="more-list" onClick={event => { (event.currentTarget.parentElement as HTMLDetailsElement).open = false; }}>
+              {thread.length ? <button className="ghost small" onClick={() => setShowStart(true)}>{t('startOpen')}</button> : null}
+              <button className="ghost small" onClick={() => setSettingsFor({})}>{t('editTeam')}</button>
+            </div>
+          </details>
         </header>
         <AutopilotBanner pilot={pilot} project={project} onChanged={() => { refreshPilot(); onChanged(); }} onOpenRun={id => setSelectedId(id)} />
         <div className="thread" aria-live="polite">
@@ -1016,6 +1046,8 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
         </div>
       </section>
       {commitOpen ? <CommitDialog project={project} runId={selected?.id ?? null} busy={activeHere} onClose={() => setCommitOpen(false)} /> : null}
+      {checksOpen ? <ChecksPanel project={project} onClose={() => setChecksOpen(false)} onChanged={reloadChecks} onDraft={draft} onOpenRun={id => setSelectedId(id)} /> : null}
+      {docsOpen ? <DocsPanel project={project} onClose={() => setDocsOpen(false)} /> : null}
       {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} runStatus={id => thread.find(run => run.id === id)?.status ?? null} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} onAutopilot={() => { refreshPilot(); onChanged(); }} /> : null}
       {settingsFor ? <SettingsPanel project={project} runtimes={teamRuntimes} busy={activeHere} initialRole={settingsFor.role} initialSkill={settingsFor.skill} onClose={() => setSettingsFor(null)} onSaved={() => { api.project(project).then(setInfo).catch(() => undefined); }} /> : null}
     </div>
