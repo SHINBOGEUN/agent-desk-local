@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
-import { api, followRun } from './api.ts';
+import { api, ApiError, followRun } from './api.ts';
 import type { ActiveRun, FolderListing, NextStep, Pending, ProjectInfo, RunDetail, RunReport, RunRow, TodoItem, UsageInfo } from './api.ts';
 import { acceptImage, applyEvents, benchSets, isBenchWorkspace, changePercent, emptyTimeline, feedbackTargets, followUpRequest, formatTokens, gateSummary, minutesUntil, modeNeeds, projectList, projectName, roleSummary, RUNTIME_MODES, sameProject, statusTone, stepDurationMs, targetLocation, shortReason, nextActions } from './model.ts';
 import type { BenchSet, BenchSummary, GateResult, NextAction, ProjectEntry, RuntimeMode, Timeline } from './model.ts';
@@ -18,6 +18,8 @@ import { HelpPanel } from './help.tsx';
 import { TelegramButton } from './telegram.tsx';
 import { ChecksPanel, useChecks } from './checks.tsx';
 import { DocsPanel } from './docs.tsx';
+import { PairScreen, RemoteButton } from './remote.tsx';
+import { PreviewPanel, usePreview } from './preview.tsx';
 import { GitChip } from './git-chip.tsx';
 import { Md, plainFirst } from './md.tsx';
 
@@ -550,7 +552,8 @@ function HelpButton() {
   return <>{<button className="ghost small" onClick={() => setOpen(true)}>{t('helpButton')}</button>}{open ? <HelpPanel onClose={() => setOpen(false)} /> : null}</>;
 }
 
-function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onForget, onForgetBench, opening, tab, onTab }: {
+function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onForget, onForgetBench, opening, tab, onTab, phone }: {
+  phone: boolean;
   projects: ProjectEntry[]; current: string; activeRunId: number | null; onSelect: (path: string) => void; onOpen: () => void; onClone: () => void;
   onForget: (project: ProjectEntry) => Promise<void>; onForgetBench: () => Promise<void>; opening: boolean; tab: Tab; onTab: (tab: Tab) => void;
 }) {
@@ -580,9 +583,9 @@ function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onF
             </optgroup>
           ) : null}
         </select>
-        <button className="ghost small open-btn" disabled={opening} title={t('openProject')} onClick={() => { setConfirm(null); onOpen(); }}>+ {t('openProjectShort')}</button>
-        <button className="ghost small open-btn" title={t('cloneTitle')} onClick={() => { setConfirm(null); onClone(); }}>{t('cloneShort')}</button>
-        {entry && !live(entry) ? <button className="icon-btn" title={t('forgetCurrent')} aria-label={t('forgetCurrent')} onClick={() => setConfirm(entry.bench ? 'bench' : 'project')}>×</button> : null}
+        {!phone ? <button className="ghost small open-btn" disabled={opening} title={t('openProject')} onClick={() => { setConfirm(null); onOpen(); }}>+ {t('openProjectShort')}</button> : null}
+        {!phone ? <button className="ghost small open-btn" title={t('cloneTitle')} onClick={() => { setConfirm(null); onClone(); }}>{t('cloneShort')}</button> : null}
+        {!phone && entry && !live(entry) ? <button className="icon-btn" title={t('forgetCurrent')} aria-label={t('forgetCurrent')} onClick={() => setConfirm(entry.bench ? 'bench' : 'project')}>×</button> : null}
         {confirm ? (
           <div className="topbar-confirm" role="group">
             <span>{confirm === 'bench' ? t('forgetBenchQuestion', { n: benchRuns }) : entry ? `${t('forgetQuestion', { name: entry.name })} ${t('forgetNote', { n: entry.runs })}` : ''}</span>
@@ -596,7 +599,8 @@ function TopBar({ projects, current, activeRunId, onSelect, onOpen, onClone, onF
         {tabs.map(([id, key]) => <button key={id} className={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => onTab(id)}>{t(key)}</button>)}
       </nav>
       <div className="topbar-side">
-        <TelegramButton />
+        {!phone ? <TelegramButton /> : null}
+        {!phone ? <RemoteButton /> : null}
         <HelpButton />
         <UsageInline />
         <span className="lang" role="group" aria-label={t('language')}>
@@ -811,7 +815,7 @@ function QuestionBlock({ pending }: { pending: Pending }) {
 }
 
 /** The run view: the selected run on the left, the conversation and composer on the right. */
-function RunsView({ project, runs, active, installed, onChanged, onOpen }: { project: string; runs: RunRow[]; active: ActiveRun | null; installed: Installed | null; onChanged: () => void; onOpen: () => void }) {
+function RunsView({ project, runs, active, installed, onChanged, onOpen, phone }: { project: string; runs: RunRow[]; active: ActiveRun | null; installed: Installed | null; onChanged: () => void; onOpen: () => void; phone: boolean }) {
   const { t, lang } = useI18n();
   const [text, setText] = useState('');
   const [error, setError] = useState('');
@@ -924,6 +928,11 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
   const { list: checkList, reload: reloadChecks } = useChecks(project);
   const [checksOpen, setChecksOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const { view: previewView } = usePreview(project, false);
+  const previewLive = previewView?.state.status === 'running' || previewView?.state.status === 'starting';
+  // on a narrow screen the result and the conversation take turns
+  const [mobileView, setMobileView] = useState<'chat' | 'result'>('chat');
   useEffect(() => { if (activeId === null) { reloadTodo(); reloadChecks(); } }, [activeId, reloadTodo, reloadChecks]);
   const openChecks = checkList?.items.filter(item => item.status === 'open' || item.status === 'fail').length ?? 0;
   const survey = async (request: string): Promise<void> => {
@@ -964,7 +973,11 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
   };
 
   return (
-    <div className="workspace">
+    <div className={`workspace mv-${mobileView}`}>
+      <div className="mobile-switch" role="tablist">
+        <button role="tab" aria-selected={mobileView === 'chat'} className={mobileView === 'chat' ? 'on' : ''} onClick={() => setMobileView('chat')}>{t('chatTitle')}</button>
+        <button role="tab" aria-selected={mobileView === 'result'} className={mobileView === 'result' ? 'on' : ''} onClick={() => setMobileView('result')}>{t('mobileResult')}{selected ? ` #${selected.id}` : ''}</button>
+      </div>
       <div className="run-side">
         {showStart || !thread.length ? <StartCard project={project} busy={active !== null} onDraft={draft} onSurvey={survey} onDesign={() => setTodoOpen({ design: true })} onClose={thread.length ? () => setShowStart(false) : undefined} />
           : selected ? <RunPane key={selected.id} run={selected} data={selectedData} live={selected.id === activeRow?.id} canResume={active === null} onResume={run => { void resume(run); }}
@@ -980,6 +993,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
           <button className="ghost small push todo-open" onClick={() => setTodoOpen({ design: false })}>{t('todoButton')}{todoPlan?.items.length ? <span className="todo-count">{todoPlan.items.filter(item => item.status === 'done').length}/{todoPlan.items.length}</span> : null}</button>
           <button className="ghost small todo-open" onClick={() => setChecksOpen(true)} title={t('checksTitle')}>{t('checksButton')}{openChecks ? <span className="todo-count">{openChecks}</span> : null}</button>
           <button className="ghost small" onClick={() => setDocsOpen(true)}>{t('docsButton')}</button>
+          <button className="ghost small" onClick={() => setPreviewOpen(true)} title={t('pvTitle')}>{previewLive ? <span className="usage-dot tone-success" aria-hidden="true" /> : null}{previewLive ? ' ' : ''}{t('pvButton')}</button>
           <button className="ghost small" onClick={() => setCommitOpen(true)}>{t('commitButton')}</button>
           <details className="more-menu">
             <summary className="ghost small" aria-label={t('moreMenu')} title={t('moreMenu')}>⋯</summary>
@@ -999,7 +1013,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
             return (
               <article key={run.id} className="exchange">
                 <div className="msg msg-user"><div className="bubble" title={run.request.length > 200 ? run.request : undefined}><span className="bubble-text">{run.request}</span></div><span className="msg-meta">{t('you')} · {time}</span></div>
-                <button className={`reply status-${statusTone(run.status)}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => setSelectedId(run.id)}>
+                <button className={`reply status-${statusTone(run.status)}${on ? ' on' : ''}`} aria-pressed={on} onClick={() => { setSelectedId(run.id); setMobileView('result'); }}>
                   <span className="reply-head"><span className="run-id">#{run.id}</span><Badge status={run.status} /><span className="msg-meta">{durationOf(run, lang).replace(/^ · /, '')}</span>{on ? <span className="reply-viewing push">{t('viewingRun')}</span> : null}</span>
                   {replyLine(run) ? <span className="reply-text">{replyLine(run)}</span> : null}
                 </button>
@@ -1048,6 +1062,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen }: { pro
       {commitOpen ? <CommitDialog project={project} runId={selected?.id ?? null} busy={activeHere} onClose={() => setCommitOpen(false)} /> : null}
       {checksOpen ? <ChecksPanel project={project} onClose={() => setChecksOpen(false)} onChanged={reloadChecks} onDraft={draft} onOpenRun={id => setSelectedId(id)} /> : null}
       {docsOpen ? <DocsPanel project={project} onClose={() => setDocsOpen(false)} /> : null}
+      {previewOpen ? <PreviewPanel project={project} onPhone={phone} onClose={() => setPreviewOpen(false)} /> : null}
       {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} runStatus={id => thread.find(run => run.id === id)?.status ?? null} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} onAutopilot={() => { refreshPilot(); onChanged(); }} /> : null}
       {settingsFor ? <SettingsPanel project={project} runtimes={teamRuntimes} busy={activeHere} initialRole={settingsFor.role} initialSkill={settingsFor.skill} onClose={() => setSettingsFor(null)} onSaved={() => { api.project(project).then(setInfo).catch(() => undefined); }} /> : null}
     </div>
@@ -1084,15 +1099,22 @@ export function App() {
   const [opening, setOpening] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [cloning, setCloning] = useState(false);
+  const [needPair, setNeedPair] = useState(false);
+  const [phone, setPhone] = useState(false);
 
   const refresh = useCallback(async (): Promise<void> => {
     try {
       const state = await api.state();
+      setNeedPair(false);
+      setPhone(!!state.remote);
       setActive(state.active);
       if (state.installed) setInstalled(state.installed);
       setRuns((await api.runs()).runs);
       setError('');
-    } catch (caught) { setError(errorText(caught)); }
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 401) { setNeedPair(true); return; }
+      setError(errorText(caught));
+    }
   }, []);
   useEffect(() => {
     void refresh();
@@ -1144,16 +1166,19 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting]);
   const projects = projectList(saved, runs, active?.project ?? null);
+  // a phone starts with no saved project: open the one worked on last
+  useEffect(() => { if (phone && !project && runs.length) choose([...runs].sort((a, b) => b.id - a.id)[0]!.project); }, [phone, project, runs]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (needPair) return <I18nContext.Provider value={i18n}><PairScreen onPaired={() => { void refresh(); }} /></I18nContext.Provider>;
   return (
     <I18nContext.Provider value={i18n}>
-      <div className="app">
-        <TopBar projects={projects} current={project} activeRunId={active?.runId ?? null} onSelect={choose} onOpen={() => { void open(); }} onClone={() => setCloning(true)} onForget={forget} onForgetBench={forgetBench} opening={opening} tab={tab} onTab={setTab} />
+      <div className={`app${phone ? ' on-phone' : ''}`}>
+        <TopBar phone={phone} projects={projects} current={project} activeRunId={active?.runId ?? null} onSelect={choose} onOpen={() => { void open(); }} onClone={() => setCloning(true)} onForget={forget} onForgetBench={forgetBench} opening={opening} tab={tab} onTab={setTab} />
         <main className="main">
           {error ? <p className="banner">{i18n.t('serverDown')}: {error}</p> : null}
           {tab === 'bench' ? <div className="bench-page"><BenchmarkView /></div>
             : tab === 'quality' ? <div className="bench-page"><QualityView project={project} /></div>
             : tab === 'notes' ? <NotesView key={project ?? ''} project={project || null} busy={active !== null && project !== '' && sameProject(active.project, project)} />
-            : project ? <RunsView key={project} project={project} runs={runs} active={active} installed={installed} onChanged={() => { void refresh(); }} onOpen={() => { void open(); }} />
+            : project ? <RunsView key={project} project={project} runs={runs} active={active} installed={installed} onChanged={() => { void refresh(); }} onOpen={() => { void open(); }} phone={phone} />
               : <Welcome onOpen={() => { void open(); }} opening={opening} />}
         </main>
         {cloning ? <CloneDialog startFolder={project ? project.replace(/[\\/][^\\/]*$/, '') : ''} onClose={() => setCloning(false)}

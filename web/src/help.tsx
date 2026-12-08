@@ -44,6 +44,8 @@ const KO: Section[] = [
     '"안 됨"에 상황을 적어 두고 [수정 요청 만들기]를 누르면 입력창에 요청이 채워집니다. 여러 개를 모아 한 번에 보낼 수도 있습니다.',
     '처음 열면 "지난 실행에서 확인 못 한 것 가져오기"로 예전 실행의 항목도 불러올 수 있습니다.',
     '"문서": 프로젝트의 README와 docs 문서를 바로 읽습니다. Mermaid 흐름도는 그림으로 보입니다.',
+    '"미리보기": 프로젝트를 띄워 봅니다(Expo는 QR, 웹은 주소). 종류를 자동으로 찾고, 다르면 config.json에 "preview": { "command": "..." }를 넣습니다.',
+    '"폰에서 보기": Tailscale(개인 무료)을 PC와 폰에 깔고 켜면, 밖에서도 폰으로 이 대시보드를 엽니다. 처음 한 번 연결 코드를 입력합니다.',
     '리뷰 제안은 [할일에 추가]로 쌓아 두거나 [무시]할 수 있습니다. 바로 다음 요청으로 보내면 제안이 다시 제안을 낳기 쉽습니다.',
   ] },
   { title: '문제가 생기면', items: [
@@ -92,6 +94,8 @@ const EN: Section[] = [
     'Write what happened on a failed one and press [Ask for a fix]: the request fills the composer. Several can go in one request.',
     'The first time, "Bring in what earlier runs left unchecked" adds the older runs too.',
     '"Docs" reads the project README and docs/ files; Mermaid diagrams are drawn.',
+    '"Preview" starts the project for a look (a QR for Expo, an address for the web). It finds the kind by itself; otherwise put "preview": { "command": "..." } in config.json.',
+    '"Phone access": with Tailscale (free for personal use) on the PC and the phone, the phone opens this dashboard from anywhere. Pair it once with a code.',
     'Review suggestions can go to the to-do list or be ignored. Sending them straight back as a request tends to produce more suggestions.',
   ] },
   { title: 'When something goes wrong', items: [

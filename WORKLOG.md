@@ -494,3 +494,38 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 **Fixes**: the autopilot banner no longer breaks when an older server sends no `questions`.
 
 **Tests**: 315 passing (checks: dedupe, marking, back-fill and endpoints; docs: listing order, skipped folders, path escapes).
+
+## Round 83 — The dashboard on a phone (Tailscale) and a generic app preview
+
+**Phone access** (`packages/server/src/remote.ts`, `web/src/remote.tsx`)
+- A second listener on the PC's Tailscale IPv4 address (100.64.0.0/10) only, never 0.0.0.0, on the dashboard's port.
+  - It is off by default; "폰에서 보기" in the top bar turns it on.
+  - It re-checks every minute, so it follows Tailscale coming up later or changing address.
+- Pairing: the PC makes a one-time 8-character code. It is valid for 10 minutes and closes after 5 wrong tries. The phone enters it once and gets an HttpOnly, SameSite=Strict device cookie for a year. machine.json keeps only the SHA-256 of the token. Paired devices are listed with their last use and can be removed. Telegram is told when a new device pairs.
+- Gates on that listener:
+  - Host must be the Tailscale address or a MagicDNS name on the same port; Origin must match.
+  - Without a valid device cookie, only the page shell and `POST /api/remote/pair` answer; every other API is 401.
+  - POST still needs the CSRF token.
+  - PC-only: folder browsing and picking, Telegram, the pairing endpoints, cloning, deleting history.
+- The PC panel shows the address as text, a QR code and "텔레그램으로 보내기", plus the pairing code and the device list. The phone sees a pairing screen first.
+- Narrow screens (≤760px):
+  - the conversation and the result take turns behind a "대화 / 결과 #n" switch; tapping a reply opens its result;
+  - panels are full screen; the language switch and brand label are hidden;
+  - the composer uses 16px text so iOS does not zoom;
+  - on the phone, a project is picked from the run history when none is saved.
+
+**Preview** (`packages/project/src/preview.ts`, `packages/server/src/preview.ts`, `web/src/preview.tsx`)
+- `config.preview { command, url? }` first. Otherwise detection:
+  - Expo → `npx expo start`, with `REACT_NATIVE_PACKAGER_HOSTNAME` set to the Tailscale address when phone access is on;
+  - Vite, Next, CRA, Astro, SvelteKit → the dev script (asked to listen on 0.0.0.0 only when phone access is on);
+  - otherwise scripts.dev / scripts.start, then Django, Flask, or a static index.html.
+  - The lock file picks npm, pnpm, yarn or bun.
+- One preview process at a time. It runs with CI=1 and no colour, keeps the last 200 lines, and reads http(s)/exp URLs from the output. Stop kills the process tree (taskkill /T on Windows).
+- The panel shows the status, command and source, and an Expo QR (with "Expo Go로 열기" on the phone). Web addresses come with their phone version (localhost → the Tailscale address) and a QR, plus the log tail. The button shows a dot while it runs.
+- `web/src/qr.ts`: a dependency-free QR encoder (byte mode, level M, versions 1–10). Checked with OpenCV's WeChat decoder: 35 strings × 2 scales, all decoded.
+
+**Tests**: 320 passing. Covered:
+- Tailscale address pick and Host rules;
+- pairing (one use, 5 tries, hash only);
+- the phone listener end to end (401 before pairing, cookie after, PC-only 403, CSRF, Origin, device removal, turning off);
+- preview detection, URL extraction, and start / show / stop over HTTP.

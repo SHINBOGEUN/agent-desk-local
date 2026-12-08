@@ -57,6 +57,8 @@ export interface ProjectConfig {
   limits?: { redo?: number; tokens?: number; minutes?: number; codexUsagePercent?: number; switchAtCodexPercent?: number };
   /** Commit messages: language (default: the run language), extra rules after the built-in ones, and whether the dashboard pushes after committing (default true). */
   commit?: { language?: 'en' | 'ko'; rules?: string[]; push?: boolean };
+  /** The command that starts the app for a look (a dev server, Expo), and the address it serves when it does not print one. */
+  preview?: { command: string; url?: string };
 }
 
 export type ConfigResult = { ok: true; config: ProjectConfig; exists: boolean } | { ok: false; errors: string[] };
@@ -70,7 +72,7 @@ const KINDS = ['codex', 'claude', 'fake'];
 export function validateConfig(raw: unknown): ConfigResult {
   const errors: string[] = [];
   if (!isRecord(raw)) return { ok: false, errors: ['config: expected a JSON object'] };
-  for (const key of Object.keys(raw)) if (!['mode', 'runtimes', 'roles', 'skills', 'verify', 'review', 'language', 'ignore', 'allowCommands', 'limits', 'vault', 'commit'].includes(key)) errors.push(`config.${key}: unknown key`);
+  for (const key of Object.keys(raw)) if (!['mode', 'runtimes', 'roles', 'skills', 'verify', 'review', 'language', 'ignore', 'allowCommands', 'limits', 'vault', 'commit', 'preview'].includes(key)) errors.push(`config.${key}: unknown key`);
   if (raw.mode !== undefined) {
     if (!(RUNTIME_MODES as readonly unknown[]).includes(raw.mode)) errors.push(`config.mode: expected one of ${RUNTIME_MODES.map(mode => `"${mode}"`).join(', ')}`);
     if (raw.runtimes !== undefined) errors.push('config.mode and config.runtimes both set; keep one');
@@ -95,6 +97,13 @@ export function validateConfig(raw: unknown): ConfigResult {
   }
   if (raw.skills !== undefined && !stringList(raw.skills)) errors.push('config.skills: expected a list of skill ids');
   if (raw.verify !== undefined && !stringList(raw.verify)) errors.push('config.verify: expected a list of non-empty command strings');
+  if (raw.preview !== undefined) {
+    if (!isRecord(raw.preview) || typeof raw.preview.command !== 'string' || !raw.preview.command.trim()) errors.push('config.preview: expected { "command": "npm run dev", "url"?: "http://localhost:5173" }');
+    else {
+      for (const key of Object.keys(raw.preview)) if (!['command', 'url'].includes(key)) errors.push(`config.preview.${key}: unknown key`);
+      if (raw.preview.url !== undefined && !(typeof raw.preview.url === 'string' && /^(https?|exp):\/\//.test(raw.preview.url))) errors.push('config.preview.url: expected an http(s):// or exp:// address');
+    }
+  }
   if (raw.ignore !== undefined && !stringList(raw.ignore)) errors.push('config.ignore: expected a list of path patterns');
   if (raw.allowCommands !== undefined && !stringList(raw.allowCommands)) errors.push('config.allowCommands: expected a list of command prefixes');
   if (raw.review !== undefined && !['always', 'auto', 'never', 'self'].includes(raw.review as string)) errors.push('config.review: expected "always", "auto", "never" or "self"');

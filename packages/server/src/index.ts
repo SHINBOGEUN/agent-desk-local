@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import type { Runtime, UserQuestion } from '#core';
 import { revertToRestorePoint } from '#orchestrator';
 import type { ReviewPolicy } from '#orchestrator';
-import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime, loadChecks, addChecks, editCheck, checksFromReport, listDocs, readDoc } from '#project';
+import { syncTeamNotes, approveProposal, buildGraph, initVault, listNotes, moveNote, readNote, recordDecision, trashNote, vaultRoot, writeNote, addMemory, replaceMemory, MEMORY_MAX_CHARS, checkSkills, draftFromInspection, inspectProject, loadMemory, loadProject, memoryFacts, modeOf, projectFiles, RUNTIME_MODES, saveProjectFile, writeDraft, projectStart, setVerifyCommands, overviewNote, planRuntimes, loadTodo, addTodoItems, replaceTodo, editTodo, linkTodoRun, finishTodoRun, noteRunInTodo, appendTodoNote, todoNoteText, gitInfo, commitFiles, pushBranch, cleanCommitMessage, commitMessageProblems, commitRules, diffStat, lastCommitTime, loadChecks, addChecks, editCheck, checksFromReport, listDocs, readDoc, detectPreview } from '#project';
 import type { CheckStatus, NewTodo, TodoPlan, TodoStatus } from '#project';
 import type { RuntimeKind, RuntimeMode } from '#project';
 import { DEFAULT_SWITCH_AT_PERCENT, applyTeamDraft, runTeamDraft, runDesign, suggestCommitMessage, runSupervisor, writeMachineSettings, dataDirectory, executeRun, findRunNote, importHistory, skillUsage, locate, normalizeRateLimits, readMachineSettings } from '#service';
@@ -26,6 +26,9 @@ import { cloneProject } from './clone.ts';
 import { afterRun, autopilotAnswer, canAccept, commitFor, leftoverNote, itemDoneText, questionText, runDoneText, runQuestionText, resumeTime, statusText } from './autopilot.ts';
 import type { AutopilotAction, AutopilotEntry, AutopilotOptions, AutopilotQuestion, AutopilotState } from './autopilot.ts';
 import { TelegramBridge } from './telegram.ts';
+import { DEVICE_COOKIE, RemoteAccess, remoteHostOk, tailscaleAddress } from './remote.ts';
+import type { RemoteDevice } from './remote.ts';
+import { PreviewProcess } from './preview.ts';
 import type { TelegramSettings } from './telegram.ts';
 
 export interface ServerOptions {
@@ -48,6 +51,10 @@ export interface ServerOptions {
   listCodexModels?: () => Promise<ModelChoice[]>;
   /** fetch for the Telegram bridge (tests replace it). */
   telegramFetch?: (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<{ ok: boolean; json(): Promise<unknown> }>;
+  /** The address the phone listener binds (tests use a loopback alias). Default: the PC's Tailscale address. */
+  remoteAddress?: () => string | null;
+  /** Port of the phone listener. Default: the dashboard's own port. */
+  remotePort?: number;
 }
 
 interface ModelChoice { id: string; label: string; isDefault: boolean }
@@ -64,6 +71,8 @@ interface ActiveRun {
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 const REVIEWS = new Set(['always', 'auto', 'never', 'self']);
+/** What a paired phone cannot do: browse the PC's folders, open or clone projects, touch Telegram or the pairing itself. */
+const PC_ONLY = ['/api/fs', '/api/pick-folder', '/api/telegram', '/api/remote', '/api/project/clone', '/api/history/delete'];
 const RUNTIMES = new Set(['codex', 'claude', 'fake']);
 const MODES = new Set<string>(RUNTIME_MODES);
 /** Workspaces made by bench/run.mjs live under <tmp>/agent-desk-bench/<label>/<task>-r<n>-<stamp>. */
@@ -577,7 +586,7 @@ export function createServer(options: ServerOptions): LocalServer {
     tick();
   }
 
-  async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
+  async function route(req: http.IncomingMessage, res: http.ServerResponse, url: URL, device: RemoteDevice | null = null): Promise<void> {
     const method = req.method ?? 'GET';
     const p = url.pathname;
     if (method === 'POST' && !tokenOk(req.headers['x-agent-desk-token'])) throw new HttpError(403, 'reload the page and try again');
@@ -585,7 +594,7 @@ export function createServer(options: ServerOptions): LocalServer {
     if (method === 'GET' && p === '/api/state') {
       const saved = readMachineSettings(dataDirectory(options.env, options.platform));
       const installed = { codex: !!locate('codex', options.env, options.platform, saved), claude: !!locate('claude', options.env, options.platform, saved) };
-      return send(res, 200, { csrf: token, active: activeView(), installed });
+      return send(res, 200, { csrf: token, active: activeView(), installed, remote: device ? { device: device.name } : null });
     }
     if (method === 'GET' && p === '/api/runs') {
       const project = url.searchParams.get('project') ?? undefined;
@@ -825,6 +834,34 @@ export function createServer(options: ServerOptions): LocalServer {
       if (!commit.ok) return send(res, 422, { ok: false, error: commit.output, commit });
       const push = body.push === true ? pushBranch(project) : null;
       return send(res, 200, { ok: true, commit, ...(push ? { push } : {}), info: gitInfo(project) });
+    }
+    if (method === 'GET' && p === '/api/remote') return send(res, 200, remoteView());
+    if (method === 'POST' && p === '/api/remote') {
+      const body = await readBody(req);
+      if (typeof body.enable === 'boolean') { remoteAccess.setEnabled(body.enable); syncRemote(); await new Promise(resolve => setTimeout(resolve, 150)); }
+      if (body.newCode === true) remoteAccess.newCode();
+      if (typeof body.remove === 'string') remoteAccess.remove(body.remove);
+      if (body.sendTelegram === true) {
+        const view = remoteView();
+        if (!view.url) throw new HttpError(409, 'the phone address is not ready');
+        const ok = await telegram.send(`Agent Desk · 폰에서 대시보드 열기\n${view.url}\n\n(Tailscale 앱이 켜져 있어야 열립니다. 처음이면 PC에 보이는 연결 코드를 입력하세요.)`);
+        if (!ok) throw new HttpError(422, 'Telegram is not linked');
+      }
+      return send(res, 200, remoteView());
+    }
+    if (method === 'GET' && p === '/api/preview') {
+      const project = projectDir(url.searchParams.get('path'));
+      return send(res, 200, previewView(project));
+    }
+    if (method === 'POST' && p === '/api/preview') {
+      const body = await readBody(req);
+      const project = projectDir(body.project);
+      if (body.action === 'stop') { preview.stop(); return send(res, 200, previewView(project)); }
+      if (body.action !== 'start') throw new HttpError(400, 'action must be start or stop');
+      const plan = detectPreview(project, phoneHost());
+      if (!plan) throw new HttpError(422, 'no way to start this project was found; set "preview": { "command": "..." } in .agent-desk/config.json');
+      preview.start(project, plan, options.env);
+      return send(res, 200, previewView(project));
     }
     if (method === 'GET' && p === '/api/project/checks') {
       return send(res, 200, loadChecks(projectDir(url.searchParams.get('path'))));
@@ -1107,19 +1144,106 @@ export function createServer(options: ServerOptions): LocalServer {
     fs.createReadStream(file).pipe(res);
   }
 
-  const server = http.createServer((req, res) => {
+  const handle = (req: http.IncomingMessage, res: http.ServerResponse, onPhone: boolean): void => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Content-Security-Policy', CSP);
-    if (req.headers.host !== host) return send(res, 403, { error: 'use the local address' });
-    if (req.headers.origin && req.headers.origin !== origin) return send(res, 403, { error: 'requests from other sites are not allowed' });
-    const url = new URL(req.url ?? '/', origin);
-    route(req, res, url).catch((error: unknown) => {
+    const fail = (error: unknown): void => {
       if (res.headersSent) { res.end(); return; }
       if (error instanceof HttpError) return send(res, error.status, { error: error.message });
       send(res, 500, { error: 'internal error' });
-    });
+    };
+    if (!onPhone) {
+      if (req.headers.host !== host) return send(res, 403, { error: 'use the local address' });
+      if (req.headers.origin && req.headers.origin !== origin) return send(res, 403, { error: 'requests from other sites are not allowed' });
+      route(req, res, new URL(req.url ?? '/', origin)).catch(fail);
+      return;
+    }
+    // the phone listener: its own address (or the MagicDNS name) only, and only paired devices past the shell
+    if (!remoteAddress || !remoteHostOk(req.headers.host, remoteAddress, remotePort)) return send(res, 403, { error: 'use the Tailscale address' });
+    const base = `http://${req.headers.host}`;
+    if (req.headers.origin && req.headers.origin !== base) return send(res, 403, { error: 'requests from other sites are not allowed' });
+    const url = new URL(req.url ?? '/', base);
+    const method = req.method ?? 'GET';
+    const device = remoteAccess.device(req.headers.cookie);
+    if (!device) {
+      if (method === 'POST' && url.pathname === '/api/remote/pair') { pairDevice(req, res).catch(fail); return; }
+      if (url.pathname.startsWith('/api/')) return send(res, 401, { error: 'pair this device first', pair: true });
+      if (method === 'GET' && options.staticDir) { try { serveStatic(res, url.pathname); } catch (error) { fail(error); } return; }
+      return send(res, 403, { error: 'pair this device first' });
+    }
+    if (PC_ONLY.some(prefix => url.pathname === prefix || url.pathname.startsWith(`${prefix}/`))) return send(res, 403, { error: 'this can only be done on the PC' });
+    route(req, res, url, device).catch(fail);
+  };
+  const server = http.createServer((req, res) => handle(req, res, false));
+
+  // ---- the phone listener (Tailscale) ----
+  const remoteAccess = new RemoteAccess({
+    load: () => { const saved = readMachineSettings(dir).remote; return { enabled: saved?.enabled ?? false, devices: saved?.devices ?? [] }; },
+    save: next => { const machine = readMachineSettings(dir); machine.remote = next; writeMachineSettings(dir, machine); },
   });
+  let remoteServer: http.Server | null = null;
+  let remoteAddress: string | null = null;
+  let remotePort = 0;
+  let remoteError: string | null = null;
+  let localPort = 0;
+  let remoteTimer: ReturnType<typeof setInterval> | null = null;
+  const findAddress = (): string | null => (options.remoteAddress ? options.remoteAddress() : tailscaleAddress());
+  /** Opens, moves or closes the phone listener to match the setting and the current Tailscale address. */
+  function syncRemote(): void {
+    const wanted = remoteAccess.settings().enabled;
+    const address = wanted ? findAddress() : null;
+    if (remoteServer && (!wanted || address !== remoteAddress)) {
+      const old = remoteServer;
+      remoteServer = null; remoteAddress = null;
+      old.close(); old.closeAllConnections();
+    }
+    if (!wanted || !address || remoteServer || !localPort) return;
+    const listener = http.createServer((req, res) => handle(req, res, true));
+    remoteServer = listener; remoteAddress = address;
+    listener.once('error', error => { if (remoteServer === listener) { remoteServer = null; remoteAddress = null; } remoteError = error.message; });
+    listener.listen(options.remotePort ?? localPort, address, () => { remotePort = (listener.address() as AddressInfo).port; remoteError = null; });
+  }
+  const phoneHost = (): string | null => (remoteAccess.settings().enabled ? remoteAddress ?? findAddress() : null);
+  function remoteView() {
+    const settings = remoteAccess.settings();
+    const detected = findAddress();
+    return {
+      enabled: settings.enabled,
+      tailscale: detected,
+      listening: !!remoteServer && remotePort > 0,
+      url: remoteServer && remoteAddress && remotePort ? `http://${remoteAddress}:${remotePort}` : null,
+      error: remoteError,
+      pairing: remoteAccess.pending(),
+      devices: settings.devices.map(device => ({ id: device.id, name: device.name, createdAt: device.createdAt, lastSeen: device.lastSeen ?? null })),
+      telegram: telegram.status().linked,
+    };
+  }
+  async function pairDevice(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const body = await readBody(req);
+    const result = remoteAccess.pair(typeof body.code === 'string' ? body.code : '', typeof body.name === 'string' ? body.name : '');
+    if (!result.ok) throw new HttpError(403, result.error);
+    res.setHeader('Set-Cookie', `${DEVICE_COOKIE}=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
+    void telegram.send(`Agent Desk · 새 기기가 연결되었습니다: ${result.device.name}\n모르는 기기라면 PC의 "폰에서 보기"에서 지우세요.`);
+    send(res, 200, { ok: true, device: result.device.name });
+  }
+
+  // ---- preview: the project's dev server or Expo, started from the dashboard ----
+  const preview = new PreviewProcess(options.platform);
+  function previewView(project: string) {
+    const state = preview.state();
+    const mine = !!state.project && path.resolve(state.project).toLowerCase() === path.resolve(project).toLowerCase();
+    const host = phoneHost();
+    const shown = mine ? state : { ...preview.state(), project: null, status: 'idle' as const, command: null, kind: null, source: null, urls: [], log: [], exitCode: null, startedAt: null };
+    const forPhone = (address: string): string => (host ? address.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?=[:/]|$)/, `$1${host}`) : address);
+    return {
+      plan: detectPreview(project, host),
+      state: shown,
+      otherProject: !mine && state.status !== 'idle' && state.status !== 'exited' ? state.project : null,
+      phoneHost: host,
+      phoneUrls: shown.urls.map(forPhone),
+    };
+  }
 
   return {
     token,
@@ -1129,12 +1253,20 @@ export function createServer(options: ServerOptions): LocalServer {
         const port = (server.address() as AddressInfo).port;
         host = `127.0.0.1:${port}`;
         origin = `http://${host}`;
+        localPort = port;
         resolve({ port, token });
         telegram.start();
+        syncRemote();
+        // Tailscale may come up (or change address) after the dashboard did
+        remoteTimer = setInterval(syncRemote, 60_000);
+        remoteTimer.unref();
       });
     }),
     close: () => new Promise(resolve => {
       telegram.stop();
+      preview.stop();
+      if (remoteTimer) clearInterval(remoteTimer);
+      if (remoteServer) { remoteServer.close(); remoteServer.closeAllConnections(); remoteServer = null; }
       if (autopilotTimer) clearTimeout(autopilotTimer);
       active?.controller.abort();
       for (const stream of streams) stream.end();

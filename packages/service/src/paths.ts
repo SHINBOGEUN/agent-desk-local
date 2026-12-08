@@ -16,6 +16,8 @@ export interface MachineSettings {
   claude?: { path: string; version?: string; checkedAt: string };
   /** The Telegram bot the autopilot asks through (token, the linked chat, the one-time link code). */
   telegram?: { token: string; chatId?: number; linkCode?: string };
+  /** The dashboard on a phone over Tailscale: on or off, and the paired devices (token hashes only). */
+  remote?: { enabled: boolean; devices: { id: string; name: string; tokenHash: string; createdAt: string; lastSeen?: string }[] };
 }
 
 export function readMachineSettings(dir: string): MachineSettings {
