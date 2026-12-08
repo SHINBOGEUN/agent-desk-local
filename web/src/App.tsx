@@ -20,6 +20,7 @@ import { ChecksPanel, useChecks } from './checks.tsx';
 import { DocsPanel } from './docs.tsx';
 import { PairScreen, RemoteButton } from './remote.tsx';
 import { PreviewPanel, usePreview } from './preview.tsx';
+import { DbPanel, useDbAvailable } from './db.tsx';
 import { GitChip } from './git-chip.tsx';
 import { Md, plainFirst } from './md.tsx';
 
@@ -929,6 +930,8 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen, phone }
   const [checksOpen, setChecksOpen] = useState(false);
   const [docsOpen, setDocsOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [dbOpen, setDbOpen] = useState(false);
+  const dbAvailable = useDbAvailable(project);
   const { view: previewView } = usePreview(project, false);
   const previewLive = previewView?.state.status === 'running' || previewView?.state.status === 'starting';
   // on a narrow screen the result and the conversation take turns
@@ -995,6 +998,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen, phone }
           <button className="ghost small" onClick={() => setDocsOpen(true)}>{t('docsButton')}</button>
           <button className="ghost small" onClick={() => setPreviewOpen(true)} title={t('pvTitle')}>{previewLive ? <span className="usage-dot tone-success" aria-hidden="true" /> : null}{previewLive ? ' ' : ''}{t('pvButton')}</button>
           <button className="ghost small" onClick={() => setCommitOpen(true)}>{t('commitButton')}</button>
+          {dbAvailable ? <button className="ghost small" onClick={() => setDbOpen(true)}>DB</button> : null}
           <details className="more-menu">
             <summary className="ghost small" aria-label={t('moreMenu')} title={t('moreMenu')}>⋯</summary>
             <div className="more-list" onClick={event => { (event.currentTarget.parentElement as HTMLDetailsElement).open = false; }}>
@@ -1062,6 +1066,7 @@ function RunsView({ project, runs, active, installed, onChanged, onOpen, phone }
       {commitOpen ? <CommitDialog project={project} runId={selected?.id ?? null} busy={activeHere} onClose={() => setCommitOpen(false)} /> : null}
       {checksOpen ? <ChecksPanel project={project} onClose={() => setChecksOpen(false)} onChanged={reloadChecks} onDraft={draft} onOpenRun={id => setSelectedId(id)} /> : null}
       {docsOpen ? <DocsPanel project={project} onClose={() => setDocsOpen(false)} /> : null}
+      {dbOpen ? <DbPanel project={project} onPhone={phone} onDraft={draft} onClose={() => setDbOpen(false)} /> : null}
       {previewOpen ? <PreviewPanel project={project} onPhone={phone} onClose={() => setPreviewOpen(false)} /> : null}
       {todoOpen ? <TodoPanel project={project} busy={active !== null} designFirst={todoOpen.design} runStatus={id => thread.find(run => run.id === id)?.status ?? null} onStart={startTodo} onClose={() => setTodoOpen(null)} onChanged={reloadTodo} onAutopilot={() => { refreshPilot(); onChanged(); }} /> : null}
       {settingsFor ? <SettingsPanel project={project} runtimes={teamRuntimes} busy={activeHere} initialRole={settingsFor.role} initialSkill={settingsFor.skill} onClose={() => setSettingsFor(null)} onSaved={() => { api.project(project).then(setInfo).catch(() => undefined); }} /> : null}

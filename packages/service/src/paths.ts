@@ -17,6 +17,8 @@ export interface MachineSettings {
   /** The Telegram bot the autopilot asks through (token, the linked chat, the one-time link code). */
   telegram?: { token: string; chatId?: number; linkCode?: string };
   /** The dashboard on a phone over Tailscale: on or off, and the paired devices (token hashes only). */
+  /** Supabase Management API access token (the user's) and the project ref chosen per project folder. */
+  supabase?: { token?: string; refs?: Record<string, string> };
   remote?: { enabled: boolean; devices: { id: string; name: string; tokenHash: string; createdAt: string; lastSeen?: string }[] };
 }
 

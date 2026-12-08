@@ -132,6 +132,8 @@ export const api = {
   remote: (): Promise<RemoteView> => request('GET', '/api/remote'),
   remoteSet: (body: { enable?: boolean; newCode?: boolean; remove?: string; sendTelegram?: boolean }): Promise<RemoteView> => request('POST', '/api/remote', body),
   pair: (code: string, name: string): Promise<{ ok: boolean; device: string }> => request('POST', '/api/remote/pair', { code, name }),
+  db: (project: string, check: boolean): Promise<DbView> => request('GET', `/api/db?path=${encodeURIComponent(project)}${check ? '&check=1' : ''}`),
+  dbAct: (project: string, body: Record<string, unknown>): Promise<DbView & DbResult> => request('POST', '/api/db', { project, ...body }),
   preview: (project: string): Promise<PreviewView> => request('GET', `/api/preview?path=${encodeURIComponent(project)}`),
   previewSet: (project: string, action: 'start' | 'stop'): Promise<PreviewView> => request('POST', '/api/preview', { project, action }),
   previewPort: (project: string, port: number | null): Promise<PreviewView> => request('POST', '/api/preview', { project, action: 'port', port }),
@@ -209,3 +211,6 @@ export interface PreviewView {
   phoneHost: string | null;
   phoneUrls: string[];
 }
+export interface DbMigration { version: string; name: string; state: 'applied' | 'pending' | 'unknown'; how: string | null; appliedAt: string | null; hasCheck: boolean; hasRollback: boolean; changedSinceApply: boolean; problem?: string }
+export interface DbView { hasMigrations: boolean; tokenSet: boolean; ref: string | null; refSource: 'saved' | 'detected' | null; files: { version: string; name: string; hasCheck: boolean; hasRollback: boolean }[]; backups: { file: string; takenAt: string }[]; project?: { name: string; status: string }; migrations?: DbMigration[]; error?: string }
+export interface DbResult { ok?: boolean; log?: string[] }

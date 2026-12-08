@@ -29,6 +29,8 @@ import { TelegramBridge } from './telegram.ts';
 import { DEVICE_COOKIE, RemoteAccess, remoteHostOk, tailscaleAddress } from './remote.ts';
 import type { RemoteDevice } from './remote.ts';
 import { PreviewProcess } from './preview.ts';
+import { SupabaseDb, applySql, detectRef, hasMigrations, listMigrations, markSql, rollbackSql } from './supabase-db.ts';
+import type { FetchLike as DbFetch, MigrationStatus } from './supabase-db.ts';
 import type { TelegramSettings } from './telegram.ts';
 
 export interface ServerOptions {
@@ -55,6 +57,8 @@ export interface ServerOptions {
   remoteAddress?: () => string | null;
   /** Port of the phone listener. Default: the dashboard's own port. */
   remotePort?: number;
+  /** fetch for the Supabase Management API (tests replace it). */
+  supabaseFetch?: DbFetch;
 }
 
 interface ModelChoice { id: string; label: string; isDefault: boolean }
@@ -849,6 +853,39 @@ export function createServer(options: ServerOptions): LocalServer {
       }
       return send(res, 200, remoteView());
     }
+    if (method === 'GET' && p === '/api/db') {
+      const project = projectDir(url.searchParams.get('path'));
+      return send(res, 200, await dbView(project, url.searchParams.get('check') === '1'));
+    }
+    if (method === 'POST' && p === '/api/db') {
+      const body = await readBody(req);
+      const project = projectDir(body.project);
+      const machine = readMachineSettings(dir);
+      const supa = machine.supabase ?? {};
+      if (body.action === 'token') {
+        if (device) throw new HttpError(403, 'this can only be done on the PC');
+        const value = typeof body.token === 'string' ? body.token.trim() : '';
+        if (!value) { delete supa.token; } else {
+          if (!/^sbp_[A-Za-z0-9_]{20,}$/.test(value)) throw new HttpError(422, 'that does not look like a Supabase access token (it starts with sbp_)');
+          const ref = refFor(project);
+          if (ref) { try { await new SupabaseDb({ token: value, ref, ...(options.supabaseFetch ? { fetch: options.supabaseFetch } : {}) }).project(); } catch (error) { throw new HttpError(422, error instanceof Error ? error.message : String(error)); } }
+          supa.token = value;
+        }
+        machine.supabase = supa; writeMachineSettings(dir, machine);
+        return send(res, 200, await dbView(project, false));
+      }
+      if (body.action === 'ref') {
+        const ref = typeof body.ref === 'string' ? body.ref.trim() : '';
+        if (ref && !/^[a-z0-9]{20}$/.test(ref)) throw new HttpError(422, 'a project ref is 20 lowercase letters and digits');
+        supa.refs = { ...supa.refs }; if (ref) supa.refs[path.resolve(project)] = ref; else delete supa.refs[path.resolve(project)];
+        machine.supabase = supa; writeMachineSettings(dir, machine);
+        return send(res, 200, await dbView(project, false));
+      }
+      if (dbBusy) throw new HttpError(409, 'a database step is already running');
+      dbBusy = true;
+      try { return send(res, 200, await dbAct(project, body)); }
+      finally { dbBusy = false; }
+    }
     if (method === 'GET' && p === '/api/preview') {
       const project = projectDir(url.searchParams.get('path'));
       return send(res, 200, previewView(project));
@@ -1234,6 +1271,104 @@ export function createServer(options: ServerOptions): LocalServer {
     res.setHeader('Set-Cookie', `${DEVICE_COOKIE}=${result.token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`);
     void telegram.send(`Agent Desk · 새 기기가 연결되었습니다: ${result.device.name}\n모르는 기기라면 PC의 "폰에서 보기"에서 지우세요.`);
     send(res, 200, { ok: true, device: result.device.name });
+  }
+
+  // ---- the project's Supabase database: status, backup, apply in one checked transaction, rollback ----
+  let dbBusy = false;
+  const refFor = (project: string): string | null => readMachineSettings(dir).supabase?.refs?.[path.resolve(project)] ?? detectRef(project);
+  function dbClient(project: string): SupabaseDb {
+    const token = readMachineSettings(dir).supabase?.token;
+    const ref = refFor(project);
+    if (!token) throw new HttpError(409, 'add a Supabase access token first');
+    if (!ref) throw new HttpError(409, 'the Supabase project ref was not found; enter it');
+    return new SupabaseDb({ token, ref, ...(options.supabaseFetch ? { fetch: options.supabaseFetch } : {}) });
+  }
+  const backupDir = (ref: string): string => path.join(dir, 'db-backups', ref);
+  function backups(ref: string | null): { file: string; takenAt: string }[] {
+    if (!ref) return [];
+    try { return fs.readdirSync(backupDir(ref)).filter(file => file.endsWith('.json')).sort().reverse().slice(0, 20).map(file => ({ file: path.join(backupDir(ref), file), takenAt: fs.statSync(path.join(backupDir(ref), file)).mtime.toISOString() })); } catch { return []; }
+  }
+  async function dbView(project: string, check: boolean) {
+    const supa = readMachineSettings(dir).supabase;
+    const ref = refFor(project);
+    const view: Record<string, unknown> = {
+      hasMigrations: hasMigrations(project), tokenSet: !!supa?.token, ref,
+      refSource: supa?.refs?.[path.resolve(project)] ? 'saved' : ref ? 'detected' : null,
+      files: listMigrations(project).map(migration => ({ version: migration.version, name: migration.name, hasCheck: !!migration.check, hasRollback: !!migration.rollback })),
+      backups: backups(ref),
+    };
+    if (check && supa?.token && ref) {
+      try {
+        const db = dbClient(project);
+        view.project = await db.project();
+        if ((view.project as { status: string }).status === 'ACTIVE_HEALTHY') view.migrations = await db.status(listMigrations(project));
+      } catch (error) { view.error = error instanceof Error ? error.message : String(error); }
+    }
+    return view;
+  }
+  async function dbAct(project: string, body: Record<string, unknown>) {
+    const db = dbClient(project);
+    const ref = refFor(project)!;
+    const migrations = listMigrations(project);
+    const say = (text: string): void => { void telegram.send(`Agent Desk · DB (${ref})\n${text}`, undefined, true); };
+    const state = await db.status(migrations);
+    const byVersion = new Map(state.map(entry => [entry.version, entry]));
+    const log: string[] = [];
+    if (body.action === 'mark') {
+      // migrations applied by hand earlier: those whose check passes, plus (when the user says so) every unknown one up to a version
+      const upTo = typeof body.upTo === 'string' ? body.upTo : null;
+      const picked = migrations.filter(migration => { const entry = byVersion.get(migration.version)!; return entry.how === 'check' || (upTo !== null && entry.state === 'unknown' && migration.version <= upTo); });
+      if (!picked.length) return { ok: true, log: ['nothing to mark'], migrations: state };
+      await db.query(markSql(picked));
+      log.push(`marked as applied: ${picked.map(migration => migration.version).join(', ')}`);
+      return { ok: true, log, migrations: await db.status(migrations) };
+    }
+    const apply = async (version: string): Promise<boolean> => {
+      const migration = migrations.find(entry => entry.version === version);
+      const entry = byVersion.get(version);
+      if (!migration || !entry) { log.push(`${version}: not found`); return false; }
+      if (entry.state === 'applied') { log.push(`${version}: already applied (${entry.how}); skipped`); return true; }
+      const earlier = state.filter(other => other.version < version && other.state !== 'applied');
+      if (earlier.length) { log.push(`${version}: earlier migrations are not applied yet (${earlier.map(other => other.version).join(', ')}); apply or mark them first`); return false; }
+      const plan = applySql(migration, null);
+      if ('error' in plan) { log.push(`${version}: ${plan.error}`); return false; }
+      // the state before, saved on this PC
+      const saved = await db.backup(migration);
+      fs.mkdirSync(backupDir(ref), { recursive: true });
+      const file = path.join(backupDir(ref), `${new Date().toISOString().replace(/[:.]/g, '-')}_${version}.json`);
+      fs.writeFileSync(file, `${JSON.stringify(saved, null, 2)}\n`);
+      log.push(`${version}: backup saved (${path.basename(file)})`);
+      const withBackup = applySql(migration, path.basename(file));
+      try { await db.query((withBackup as { sql: string }).sql); }
+      catch (error) { log.push(`${version}: not applied, the database is unchanged: ${error instanceof Error ? error.message : String(error)}`); say(`❌ ${version} ${migration.name} 적용 실패, DB는 그대로입니다.`); return false; }
+      entry.state = 'applied';
+      log.push(`${version}: applied and checked`);
+      say(`✅ ${version} ${migration.name} 적용 완료 (백업 저장됨)`);
+      return true;
+    };
+    if (body.action === 'apply' && typeof body.version === 'string') { const ok = await apply(body.version); return { ok, log, migrations: await db.status(migrations) }; }
+    if (body.action === 'apply-pending') {
+      let ok = true;
+      for (const entry of state.filter(item => item.state !== 'applied')) { if (!(await apply(entry.version))) { ok = false; break; } }
+      if (ok && !log.length) log.push('nothing to apply');
+      return { ok, log, migrations: await db.status(migrations) };
+    }
+    if (body.action === 'rollback' && typeof body.version === 'string') {
+      const version = body.version;
+      const migration = migrations.find(entry => entry.version === version);
+      const entry = byVersion.get(version);
+      if (!migration || !entry || entry.state !== 'applied') throw new HttpError(409, `${version} is not applied`);
+      const later = state.filter(other => other.version > version && other.state === 'applied');
+      if (later.length) throw new HttpError(409, `roll back the later ones first (${later.map(other => other.version).join(', ')})`);
+      const plan = rollbackSql(migration);
+      if ('error' in plan) throw new HttpError(422, plan.error);
+      try { await db.query(plan.sql); }
+      catch (error) { log.push(`${version}: rollback failed, the database is unchanged: ${error instanceof Error ? error.message : String(error)}`); say(`❌ ${version} 되돌리기 실패, DB는 그대로입니다.`); return { ok: false, log, migrations: await db.status(migrations) }; }
+      log.push(`${version}: rolled back`);
+      say(`↩️ ${version} ${migration.name} 되돌림`);
+      return { ok: true, log, migrations: await db.status(migrations) };
+    }
+    throw new HttpError(400, 'action must be token, ref, mark, apply, apply-pending or rollback');
   }
 
   // ---- preview: the project's dev server or Expo, started from the dashboard ----

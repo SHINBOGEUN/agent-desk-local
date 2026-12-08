@@ -1021,3 +1021,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ok); }
 .pv-port { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pv-port label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .pv-port input { width: 84px; font-family: var(--mono); }
+
+/* database */
+.db-panel { width: min(880px, 96vw); }
+.db-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.db-table th, .db-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.db-table th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.db-table tr.db-applied td { color: var(--muted); }
+.db-mark, .db-ready, .db-confirm { display: grid; gap: 8px; padding: 10px 12px; background: var(--sunk); border-radius: var(--radius); }
+.db-confirm p { margin: 0; }
+.db-log { max-height: 220px; font-size: 12px; }
+.db-backups ul { margin: 6px 0 0; padding-left: 18px; }

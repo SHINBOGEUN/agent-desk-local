@@ -554,3 +554,42 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - `GET /api/preview` adds `port` and `portChosen`.
 
 **Tests**: 320 passing (save, use in the plan, refusals, reset).
+
+## Round 86 — Supabase migrations applied by the harness (backup, checked transaction, rollback)
+
+**The rule changes:** agents still never connect to a remote Supabase. The harness applies migrations itself, through the Supabase Management API (`POST /v1/projects/{ref}/database/query`). It uses the user's access token, which stays in machine.json; the dashboard takes it, and it never reaches a prompt or the SQL.
+
+**Files a migration needs** (the team writes them; "팀에게 만들어 달라고 요청하기" drafts the request):
+- `supabase/checks/<version>.sql`: one read-only SELECT returning a boolean `applied`;
+- `supabase/rollback/<version>.sql`: undoes only that migration.
+
+**Status** (`packages/server/src/supabase-db.ts`)
+- Each migration is checked in order:
+  1. the harness ledger `agent_desk.migrations` (created inside the first apply; anon/authenticated have no access);
+  2. Supabase CLI history `supabase_migrations.schema_migrations`;
+  3. the check file, run with `read_only`.
+- Otherwise the state is "unknown". The project ref comes from `.env*` (`https://<ref>.supabase.co`), the CLI link, or the panel.
+- A paused project (status ≠ ACTIVE_HEALTHY) is reported with how to resume it.
+
+**Apply** (in order; earlier ones must be applied or marked first)
+1. Backup to `<data>/db-backups/<ref>/<time>_<version>.json`. It holds what the migration touches: function definitions, and for each touched table its columns, policies, triggers and rows (up to 20,000 per table).
+2. One transaction:
+   - ledger DDL;
+   - the migration, with its own BEGIN/COMMIT lines dropped (CONCURRENTLY and VACUUM are refused);
+   - a DO block that raises when the check is not true;
+   - the ledger row.
+   A failed statement or check leaves the database unchanged.
+3. "apply-pending" stops at the first failure. Results go to Telegram, silently.
+
+**Rollback**
+- Only the newest applied one in the ledger, and only with its rollback file.
+- One transaction: the rollback SQL, then the check must be false; then `rolled_back_at` is set.
+
+**Mark**
+- Migrations applied by hand before can be recorded: those whose check passes, plus every unknown one up to a chosen version. They are then never run again.
+
+**Dashboard**
+- A "DB" button appears when supabase/migrations exists. The panel has ref and token setup, the status table (state, how it was known, check/undo files), "적용됨으로 표시", "n개 적용하기" with a plain confirmation, rollback on the newest, the action log and the backup list.
+- The token is set on the PC only; status, apply and rollback also work from a paired phone.
+
+**Tests**: 322 passing. With a fake Management API: token refusal, ref detection, unknown/pending states, ordering block, mark, backup then apply, a failing check changing nothing, rollback order and success, and the token never in SQL.
