@@ -598,3 +598,7 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 
 - With 문서, 미리보기 and DB added, the header wrapped into two rows and the "대화" title overlapped the to-do button.
 - Now one row: 할 일, 직접 확인, 미리보기, 커밋, then "⋯". The menu holds 문서, DB (Supabase), 시작하기 and 팀 설정 편집. The redundant "대화" title is gone.
+
+## Round 88 — Check SQL that ends in a comment
+
+- The check is embedded as `(select applied from (<check>) ...)`. A check whose last line is a `-- comment` would comment out the closing parenthesis. It now sits on its own lines, and the final semicolon is removed even when a comment follows it. Test added.

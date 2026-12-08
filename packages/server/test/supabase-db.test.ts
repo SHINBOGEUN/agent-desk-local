@@ -37,6 +37,9 @@ test('pieces: ref from .env, transaction lines dropped, touched objects, apply a
   const sql = (applySql(trips!, 'b.json') as { sql: string }).sql;
   assert.match(sql, /^begin;[\s\S]*alter table public\.trips add column note text;[\s\S]*raise exception[\s\S]*insert into agent_desk\.migrations[\s\S]*'b\.json'[\s\S]*commit;$/);
   assert.match((applySql({ ...trips!, check: null }, null) as { error: string }).error, /checks\/002\.sql is missing/);
+  // a check ending in a comment must not comment out the closing parenthesis
+  const commented = (applySql({ ...trips!, check: '-- is the column there?\nselect true as applied; -- done\n' }, null) as { sql: string }).sql;
+  assert.match(commented, /select applied from \(\n-- is the column there\?\nselect true as applied -- done\n\) as agent_desk_check/);
   assert.match((rollbackSql(trips!) as { sql: string }).sql, /drop column note;[\s\S]*if coalesce[\s\S]*rolled_back_at = now\(\)/);
 });
 

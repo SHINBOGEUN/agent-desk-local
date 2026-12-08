@@ -53,7 +53,8 @@ export function listMigrations(project: string): MigrationFile[] {
 }
 
 const quote = (text: string): string => `'${text.replace(/'/g, "''")}'`;
-const stripSemicolon = (sql: string): string => sql.trim().replace(/;\s*$/, '');
+/** The check without its final semicolon (comments after it are kept on their own lines, so they cannot swallow what follows). */
+const stripSemicolon = (sql: string): string => sql.trim().replace(/;(\s*(--[^\n]*)?\s*)*$/, match => match.replace(';', ''));
 
 /** Transaction control inside a migration file would end our transaction early; such lines are dropped. */
 export function bodyOf(sql: string): { body: string; problem: string | null } {
@@ -89,7 +90,9 @@ ${LEDGER}
 ${body}
 ;
 do $agent_desk$ begin
-  if not coalesce((select applied from (${check}) as agent_desk_check limit 1), false) then
+  if not coalesce((select applied from (
+${check}
+) as agent_desk_check limit 1), false) then
     raise exception 'agent-desk: the check for ${migration.version} failed after applying; nothing was changed';
   end if;
 end $agent_desk$;
@@ -111,7 +114,9 @@ ${LEDGER}
 ${body}
 ;
 ${check ? `do $agent_desk$ begin
-  if coalesce((select applied from (${check}) as agent_desk_check limit 1), false) then
+  if coalesce((select applied from (
+${check}
+) as agent_desk_check limit 1), false) then
     raise exception 'agent-desk: the check for ${migration.version} still says applied after the rollback; nothing was changed';
   end if;
 end $agent_desk$;` : ''}
