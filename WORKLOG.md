@@ -626,3 +626,12 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
 - Now only top-level lines go: the scanner tracks dollar quotes, so `begin`/`end;` inside `$$…$$` or `$tag$…$tag$` stay.
 - CONCURRENTLY and VACUUM are looked for outside bodies and string literals.
 - Checked against MOYEOGO 25–31, migrations and rollbacks: only the top-level `begin;` and `commit;` lines are removed, and every `end;` is kept.
+
+## Round 92 — A preview left running by an earlier dashboard
+
+- Seen on MOYEOGO: after an update restarted the dashboard, the next preview exited at once with "Port 8089 is being used by another process". Expo Go spun on a server that was not answering.
+- The preview now records its pid and port in `<data>/preview.json` and clears the record when it ends.
+- On start, and when the dashboard starts listening, a leftover record is cleaned up:
+  - the recorded process tree is stopped;
+  - on Windows, also a node.exe still listening on that port, found through netstat and tasklist. Only node.exe is ever stopped.
+- The log says so when it happened.

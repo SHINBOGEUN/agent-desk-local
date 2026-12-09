@@ -907,7 +907,7 @@ export function createServer(options: ServerOptions): LocalServer {
       if (body.action !== 'start') throw new HttpError(400, 'action must be start, stop or port');
       const plan = detectPreview(project, phoneHost());
       if (!plan) throw new HttpError(422, 'no way to start this project was found; set "preview": { "command": "..." } in .agent-desk/config.json');
-      preview.start(project, plan, options.env);
+      preview.start(project, plan, options.env, previewPort(project, plan));
       return send(res, 200, previewView(project));
     }
     if (method === 'GET' && p === '/api/project/checks') {
@@ -1376,7 +1376,7 @@ export function createServer(options: ServerOptions): LocalServer {
   }
 
   // ---- preview: the project's dev server or Expo, started from the dashboard ----
-  const preview = new PreviewProcess(options.platform);
+  const preview = new PreviewProcess(options.platform, path.join(dir, 'preview.json'));
   function previewView(project: string) {
     const state = preview.state();
     const mine = !!state.project && path.resolve(state.project).toLowerCase() === path.resolve(project).toLowerCase();
@@ -1406,6 +1406,8 @@ export function createServer(options: ServerOptions): LocalServer {
         resolve({ port, token });
         telegram.start();
         syncRemote();
+        // a preview the previous dashboard left running would hold its port
+        try { preview.cleanupLeftover(); } catch { /* the next start tries again */ }
         // Tailscale may come up (or change address) after the dashboard did
         remoteTimer = setInterval(syncRemote, 60_000);
         remoteTimer.unref();
