@@ -1403,6 +1403,8 @@ export function createServer(options: ServerOptions): LocalServer {
         host = `127.0.0.1:${port}`;
         origin = `http://${host}`;
         localPort = port;
+        // runs left "running" by a dashboard that stopped (an update, a restart, a crash) are marked interrupted, so they can be resumed
+        try { const left = withStore(store => store.recoverInterrupted()); if (left.length) console.log(`runs marked interrupted after a restart: ${left.join(', ')}`); } catch { /* the list shows them as running until then */ }
         resolve({ port, token });
         telegram.start();
         syncRemote();

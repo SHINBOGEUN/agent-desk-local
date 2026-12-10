@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { FakeRuntime } from '#runtime-fake';
 import type { FakeScript } from '#runtime-fake';
 import { createServer, isBenchWorkspace } from '../src/index.ts';
+import { RunStore } from '#store';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'srv-'));
 const script = (...turns: FakeScript['turns']): FakeScript => ({ turns });
@@ -180,6 +181,21 @@ test('hand checks and project documents over HTTP', async () => {
     const doc = JSON.parse((await call(port, 'GET', `/api/project/doc?path=${encodeURIComponent(project)}&file=docs/USER_MANUAL.md`)).body) as { text: string };
     assert.equal(doc.text, '# 매뉴얼');
     assert.equal((await call(port, 'GET', `/api/project/doc?path=${encodeURIComponent(project)}&file=${encodeURIComponent('../x.md')}`)).status, 404);
+  } finally { await server.close(); }
+});
+
+test('a run left "running" by a stopped dashboard is marked interrupted when the dashboard starts', async () => {
+  const home = tmp();
+  const project = tmp();
+  const store = new RunStore(path.join(home, 'agent-desk.db'));
+  const stuck = store.startRun(project, 'was waiting for a plan answer');
+  store.close();
+  const server = createServer({ env: { AGENT_DESK_HOME: home }, platform: 'linux', createRuntime: () => new FakeRuntime({ scripts: {} }), port: 0, pollMs: 30 });
+  const { port } = await server.listen();
+  try {
+    const detail = JSON.parse((await call(port, 'GET', `/api/runs/${stuck}`)).body) as { run: { status: string; reason: string } };
+    assert.equal(detail.run.status, 'interrupted');
+    assert.match(detail.run.reason, /stopped while this run was in progress/);
   } finally { await server.close(); }
 });
 

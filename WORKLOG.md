@@ -635,3 +635,10 @@ The user wanted to give the whole plan and not approve, answer and commit at eve
   - the recorded process tree is stopped;
   - on Windows, also a node.exe still listening on that port, found through netstat and tasklist. Only node.exe is ever stopped.
 - The log says so when it happened.
+
+## Round 93 — A run left "running" after a restart
+
+- Seen on MOYEOGO #137: the dashboard restarted while the run waited for its plan answer. The run showed "실행 중" for a day, although nothing ran (`/api/state` active: null).
+- `recoverInterrupted` (mark stale "running" rows interrupted) was only called when the next run started. The dashboard now calls it when it starts listening. Such runs show as interrupted right away, with "이어하기".
+
+**Tests**: 323 passing.
